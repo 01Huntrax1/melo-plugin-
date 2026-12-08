@@ -1,0 +1,252 @@
+#pragma once
+// Session: holds input + settings, regenerates output, undo/redo, presets, state (de)serialisation.
+#include "Generator.h"
+#include "MidiFile.h"
+#include <memory>
+
+namespace melo
+{
+struct FactoryPreset
+{
+    const char* name;
+    double noteLength;
+    bool doubleLength, triplets, special, enhanced, passing;
+    int progression;
+    std::array<bool, NumParts> mute;
+};
+
+inline const std::vector<FactoryPreset>& factoryPresets()
+{
+    //                                   len   dbl    trip   spec   enh    pass  prog   mute: Har CPN CHm Pad Arp BPN BSu BUD Kick Orch
+    static const std::vector<FactoryPreset> p = {
+        { "Init",              1.00, false, false, false, false, false, 0, { false, false, false, false, false, false, false, false, false, false } },
+        { "Hardstyle Classic", 0.90, false, false, false, false, false, 0, { false, false, true,  false, false, true,  true,  false, false, true  } },
+        { "Euphoric Lift",     0.95, false, false, false, true,  false, 1, { false, true,  false, false, false, true,  false, false, true,  false } },
+        { "Rawphoric Drive",   0.75, false, false, true,  false, false, 2, { false, false, true,  true,  true,  false, true,  false, false, true  } },
+        { "Rawstyle Gritty",   0.60, false, false, true,  true,  false, 3, { true,  true,  true,  false, true,  true,  true,  false, false, true  } },
+        { "Hardcore Stab",     0.45, false, false, false, false, true,  0, { true,  false, true,  true,  true,  false, true,  false, false, true  } },
+        { "Uptempo Rush",      0.50, false, true,  false, true,  true,  1, { true,  true,  true,  true,  false, true,  true,  false, false, true  } },
+    };
+    return p;
+}
+
+class Session
+{
+public:
+    Session() { regenerate(); }
+
+    // ---- input ------------------------------------------------------------------
+    bool loadMidi (const std::vector<uint8_t>& bytes, const std::string& name, std::string* error = nullptr)
+    {
+        auto d = readMidi (bytes);
+        if (!d.ok) { if (error) *error = d.error; return false; }
+        setInput (d.notes, d.bpm, name);
+        return true;
+    }
+
+    void setInput (const Notes& notes, double bpm, const std::string& name)
+    {
+        pushUndo();
+        analysis_ = analyseInput (notes, bpm);
+        inputName_ = name;
+        settings_.overrides.clear();
+        for (auto& p : settings_.parts) { p.lock = false; p.seed = 0; }
+        settings_.seed = 0;
+        regenerate();
+    }
+
+    bool hasInput() const { return analysis_.valid; }
+    const InputAnalysis& analysis() const { return analysis_; }
+    const std::string& inputName() const { return inputName_; }
+    double bpm() const { return analysis_.bpm; }
+
+    // ---- editing ----------------------------------------------------------------
+    const Settings& settings() const { return settings_; }
+
+    void edit (const std::function<void (Settings&)>& fn)
+    {
+        const std::string before = settings_.serialize();
+        fn (settings_);
+        settings_.noteLength = std::clamp (settings_.noteLength, 0.35, 1.0);
+        if (settings_.serialize() == before) return;
+        undo_.push_back (snapshot (before));
+        redo_.clear();
+        regenerate();
+    }
+
+    void randomizeProgression() { edit ([] (Settings& s) { ++s.seed; }); }
+    void randomizePart (int p) { edit ([p] (Settings& s) { ++s.parts[size_t (p)].seed; }); }
+    void setChordOverride (int bar, const Chord& c) { edit ([&] (Settings& s) { s.overrides[bar] = c; }); }
+    void clearChordOverride (int bar) { edit ([&] (Settings& s) { s.overrides.erase (bar); }); }
+
+    void applyPreset (const FactoryPreset& fp)
+    {
+        edit ([&] (Settings& s)
+        {
+            s.noteLength = fp.noteLength; s.doubleLength = fp.doubleLength; s.triplets = fp.triplets;
+            s.special = fp.special; s.enhanced = fp.enhanced; s.passing = fp.passing; s.progression = fp.progression;
+            for (int i = 0; i < NumParts; ++i) { s.parts[size_t (i)].mute = fp.mute[size_t (i)]; s.parts[size_t (i)].solo = false; }
+        });
+    }
+
+    // settings text of a user preset (everything except key, locks and chord overrides)
+    std::string presetText() const
+    {
+        Settings s = settings_;
+        s.overrides.clear();
+        for (auto& p : s.parts) p.lock = false;
+        return s.serialize();
+    }
+    void applyPresetText (const std::string& text)
+    {
+        Settings n = Settings::parse (text);
+        edit ([&] (Settings& s)
+        {
+            const bool ka = s.keyAuto; const int kr = s.keyRoot; const bool km = s.keyMinor;
+            auto ov = s.overrides; auto parts = s.parts;
+            s = n;
+            s.keyAuto = ka; s.keyRoot = kr; s.keyMinor = km; s.overrides = ov;
+            for (int i = 0; i < NumParts; ++i) s.parts[size_t (i)].lock = parts[size_t (i)].lock;
+        });
+    }
+
+    // ---- undo / redo ------------------------------------------------------------
+    bool canUndo() const { return !undo_.empty(); }
+    bool canRedo() const { return !redo_.empty(); }
+    bool undo() { return step (undo_, redo_); }
+    bool redo() { return step (redo_, undo_); }
+
+    // ---- results ----------------------------------------------------------------
+    std::shared_ptr<const Output> output() const { return std::atomic_load (&output_); }
+
+    std::array<std::string, 4> progressionLabels() const
+    {
+        std::array<std::string, 4> r;
+        for (size_t i = 0; i < 4; ++i)
+        {
+            for (size_t b = 0; b < progs_[i].size() && b < 8; ++b) r[i] += (b ? " - " : "") + progs_[i][b].name();
+            if (progs_[i].size() > 8) r[i] += " ...";
+        }
+        return r;
+    }
+
+    // chord alternatives for a bar, best fitting the input first
+    std::vector<Chord> swapOptions (int bar, bool special) const
+    {
+        std::vector<Chord> r;
+        auto out = output();
+        if (!analysis_.valid || !out || bar < 0 || bar >= analysis_.bars) return r;
+        const Scale sc = scaleFor (analysis_, settings_);
+        Chord cur; for (auto& e : out->chords) if (e.bar == bar && !e.passing) cur = e.chord;
+        auto list = special ? borrowedChords (sc) : diatonicChords (sc);
+        const auto& w = analysis_.barWeights[size_t (bar)];
+        std::stable_sort (list.begin(), list.end(), [&] (auto& x, auto& y) { return chordFit (x, w) > chordFit (y, w); });
+        for (auto& c : list) if (!c.sameAs (cur)) r.push_back (c);
+        return r;
+    }
+
+    // audible = honours mute / solo
+    bool audible (int p) const
+    {
+        bool anySolo = false;
+        for (auto& s : settings_.parts) anySolo = anySolo || s.solo;
+        const auto& s = settings_.parts[size_t (p)];
+        return anySolo ? s.solo : !s.mute;
+    }
+
+    std::vector<uint8_t> exportPart (int p) const
+    {
+        auto o = output();
+        return writeMidi (o ? o->parts[size_t (p)] : Notes {}, analysis_.bpm, partName (p), p);
+    }
+    std::vector<uint8_t> exportMelody() const
+    {
+        auto o = output();
+        return writeMidi (o ? o->melody : Notes {}, analysis_.bpm, "Melody", 0);
+    }
+    std::string fileStem() const
+    {
+        std::string s = inputName_.empty() ? "Melo" : inputName_;
+        const auto dot = s.rfind ('.');
+        if (dot != std::string::npos && dot > 0) s = s.substr (0, dot);
+        for (auto& ch : s) if (!(std::isalnum (uint8_t (ch)) || ch == '-' || ch == '_' || ch == ' ')) ch = '_';
+        return s;
+    }
+
+    // ---- persistence ------------------------------------------------------------
+    std::string saveState() const
+    {
+        std::ostringstream o;
+        o << "MELO1\nname=" << inputName_ << "\nbpm=" << analysis_.bpm << "\nnotes=";
+        for (auto& n : analysis_.notes) o << n.pitch << "," << n.start << "," << n.length << "," << n.velocity << ";";
+        o << "\n[settings]\n" << settings_.serialize();
+        return o.str();
+    }
+
+    bool loadState (const std::string& text)
+    {
+        if (text.rfind ("MELO1", 0) != 0) return false;
+        const auto sp = text.find ("[settings]\n");
+        std::istringstream in (text.substr (0, sp));
+        std::string line, name; double bpm = 120; Notes notes;
+        while (std::getline (in, line))
+        {
+            const auto eq = line.find ('=');
+            if (eq == std::string::npos) continue;
+            const std::string k = line.substr (0, eq), v = line.substr (eq + 1);
+            try
+            {
+                if (k == "name") name = v;
+                else if (k == "bpm") bpm = std::stod (v);
+                else if (k == "notes")
+                {
+                    std::istringstream ns (v); std::string item;
+                    while (std::getline (ns, item, ';'))
+                    {
+                        Note n; char c; std::istringstream is (item);
+                        if (is >> n.pitch >> c >> n.start >> c >> n.length >> c >> n.velocity) notes.push_back (n);
+                    }
+                }
+            }
+            catch (...) {}
+        }
+        inputName_ = name;
+        analysis_ = analyseInput (notes, bpm);
+        settings_ = sp == std::string::npos ? Settings() : Settings::parse (text.substr (sp + 11));
+        undo_.clear(); redo_.clear();
+        regenerate();
+        return true;
+    }
+
+private:
+    struct Snap { Settings s; };
+    Snap snapshot (const std::string& text) const { return { Settings::parse (text) }; }
+
+    bool step (std::vector<Snap>& from, std::vector<Snap>& to)
+    {
+        if (from.empty()) return false;
+        to.push_back ({ settings_ });
+        settings_ = from.back().s;
+        from.pop_back();
+        regenerate();
+        return true;
+    }
+    void pushUndo() { undo_.push_back ({ settings_ }); redo_.clear(); }
+
+    void regenerate()
+    {
+        auto prev = std::atomic_load (&output_);
+        if (!analysis_.valid) { std::atomic_store (&output_, std::make_shared<const Output>()); progs_ = {}; return; }
+        progs_ = buildProgressions (analysis_, scaleFor (analysis_, settings_), settings_.seed);
+        std::atomic_store (&output_, std::make_shared<const Output> (generate (analysis_, progs_, settings_, prev.get())));
+    }
+
+    InputAnalysis analysis_;
+    Settings settings_;
+    std::string inputName_;
+    ProgressionSet progs_;
+    std::vector<Snap> undo_, redo_;
+    std::shared_ptr<const Output> output_;
+};
+
+} // namespace melo

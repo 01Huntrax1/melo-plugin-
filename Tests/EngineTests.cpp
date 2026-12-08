@@ -1,0 +1,260 @@
+#include "Session.h"
+#include <cstdio>
+#include <cstdlib>
+
+using namespace melo;
+
+static int failures = 0;
+#define CHECK(cond) do { if (!(cond)) { std::printf ("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); ++failures; } } while (0)
+
+static Note N (int pitch, int beat16, int len16, int vel = 100) { return { pitch, beat16 * 120, len16 * 120, vel }; }
+
+// 4 bars C major: C-E-G-E | A-C-E-C | F-A-C-A | G-B-D-B   (quarter notes) -> I vi IV V
+static Notes cMajorMelody()
+{
+    Notes n;
+    const int bars[4][4] = { { 72, 76, 79, 72 }, { 69, 72, 76, 72 }, { 65, 69, 72, 69 }, { 67, 71, 74, 72 } };
+    for (int b = 0; b < 4; ++b) for (int i = 0; i < 4; ++i) n.push_back (N (bars[b][i], b * 16 + i * 4, 4));
+    return n;
+}
+
+static void testMidiRoundTrip()
+{
+    Notes n = cMajorMelody();
+    auto bytes = writeMidi (n, 150.0, "t");
+    auto d = readMidi (bytes);
+    CHECK (d.ok);
+    CHECK (d.notes.size() == n.size());
+    CHECK (std::abs (d.bpm - 150.0) < 0.01);
+    for (size_t i = 0; i < n.size() && i < d.notes.size(); ++i)
+        CHECK (d.notes[i].pitch == n[i].pitch && d.notes[i].start == n[i].start && d.notes[i].length == n[i].length);
+    CHECK (! readMidi ({ 1, 2, 3 }).ok);
+}
+
+static void testDetection()
+{
+    auto m = cMajorMelody();
+    CHECK (detectInputType (m) == InputType::Melody);
+    auto k = detectKey (m);
+    CHECK (k.tonic == 0 && !k.minor);
+
+    Notes chords;  // Am F C G block chords, one per bar
+    const int ch[4][3] = { { 57, 60, 64 }, { 53, 57, 60 }, { 60, 64, 67 }, { 55, 59, 62 } };
+    for (int b = 0; b < 4; ++b) for (int i = 0; i < 3; ++i) chords.push_back ({ ch[b][i], b * kBar, kBar, 90 });
+    CHECK (detectInputType (chords) == InputType::Chords);
+
+    Notes bass;
+    const int r[4] = { 33, 29, 36, 31 };
+    for (int b = 0; b < 4; ++b) for (int i = 0; i < 4; ++i) bass.push_back ({ r[b], b * kBar + i * kPPQ, kPPQ, 100 });
+    CHECK (detectInputType (bass) == InputType::Bass);
+
+    CHECK (inputBars (m) == 4);
+}
+
+static void testChords()
+{
+    Scale c { 0, false };
+    auto d = diatonicChords (c);
+    CHECK (d.size() == 7);
+    CHECK (d[0].name() == "C" && d[1].name() == "Dm" && d[4].name() == "G" && d[5].name() == "Am" && d[6].name() == "Bdim");
+    Scale am { 9, true };
+    auto m = diatonicChords (am);
+    CHECK (m.size() == 8 && m[0].name() == "Am" && m[7].name() == "E");
+    CHECK (borrowedChords (c)[0].name() == "Fm");
+    Chord add9 = d[0]; add9.iv.push_back (14);
+    CHECK (add9.name() == "Cadd9");
+    auto v = voiceNear (d[0], 60);
+    CHECK (v.size() == 3);
+    for (int p : v) CHECK (d[0].hasPc (p));
+}
+
+static void testProgressionAndParts()
+{
+    Session s;
+    CHECK (s.loadMidi (writeMidi (cMajorMelody(), 150, "m"), "mel.mid"));
+    auto o = s.output();
+    CHECK (o && o->valid && o->bars == 4);
+    CHECK (o->type == InputType::Melody);
+    CHECK (o->key.tonic == 0 && !o->key.minor);
+    // progression 0 should be a sensible fit: C Am F G
+    std::vector<std::string> names;
+    for (auto& e : o->chords) names.push_back (e.chord.name());
+    CHECK (names.size() == 4);
+    CHECK (names[0] == "C" && names[1] == "Am" && names[2] == "F" && names[3] == "G");
+
+    for (int p = 0; p < NumParts; ++p)
+    {
+        CHECK (!o->parts[size_t (p)].empty());
+        for (auto& n : o->parts[size_t (p)]) { CHECK (n.pitch >= 0 && n.pitch <= 127); CHECK (n.length >= 1); CHECK (n.start >= 0 && n.start < o->totalTicks); }
+    }
+    CHECK (o->parts[BassSustained].size() == 4);
+    CHECK (o->parts[ChordsPad].size() == 12);
+    CHECK (o->parts[Kick].size() == 16);
+    CHECK (o->parts[BassUpDown].size() == 32);
+    CHECK (o->parts[Arpeggio].size() == 64);
+    CHECK (o->parts[BassPerNote].size() == 16);
+    CHECK (o->parts[Kick][0].pitch == 24);
+
+    auto labels = s.progressionLabels();
+    for (auto& l : labels) CHECK (!l.empty());
+    CHECK (labels[0] != labels[1]);
+}
+
+static void testSettingsEffects()
+{
+    Session s;
+    s.loadMidi (writeMidi (cMajorMelody(), 150, "m"), "mel.mid");
+    auto base = s.output();
+
+    s.edit ([] (Settings& x) { x.doubleLength = true; });
+    CHECK (s.output()->totalTicks == 2 * base->totalTicks);
+    CHECK (s.output()->parts[Kick].size() == base->parts[Kick].size());
+    s.edit ([] (Settings& x) { x.doubleLength = false; x.triplets = true; });
+    CHECK (s.output()->parts[Kick].size() == 24);        // 6 per bar
+    CHECK (s.output()->parts[BassUpDown].size() == 48);  // 12 per bar
+    s.edit ([] (Settings& x) { x.triplets = false; x.noteLength = 0.5; });
+    CHECK (s.output()->parts[Kick][0].length < base->parts[Kick][0].length);
+
+    s.edit ([] (Settings& x) { x.noteLength = 1.0; x.passing = true; x.seed = 3; });
+    CHECK (s.output()->chords.size() >= 4);
+    int passing = 0; for (auto& e : s.output()->chords) passing += e.passing;
+    CHECK (passing >= 1);
+
+    s.edit ([] (Settings& x) { x.passing = false; x.special = true; x.enhanced = true; });
+    bool anyBorrowedOrEnhanced = false;
+    for (auto& e : s.output()->chords) anyBorrowedOrEnhanced = anyBorrowedOrEnhanced || e.chord.borrowed || e.chord.iv.size() != 3 || !e.chord.isTriad();
+    CHECK (anyBorrowedOrEnhanced);
+
+    // manual key
+    s.edit ([] (Settings& x) { x.special = x.enhanced = false; x.keyAuto = false; x.keyRoot = 2; x.keyMinor = true; });
+    CHECK (s.output()->key.tonic == 2 && s.output()->key.minor);
+}
+
+static void testOverridesAndFollow()
+{
+    Session s;
+    s.loadMidi (writeMidi (cMajorMelody(), 150, "m"), "mel.mid");
+    auto opts = s.swapOptions (0, false);
+    CHECK (opts.size() == 6);
+    CHECK (!s.swapOptions (0, true).empty());
+    Chord am = makeChord (9, { 0, 3, 7 });
+    s.setChordOverride (0, am);
+    CHECK (s.output()->chords[0].chord.name() == "Am");
+    CHECK (s.output()->chords[0].overridden);
+    CHECK (s.output()->melodyChanged);  // C-E-G notes of bar 0 move to fit Am (G -> A / E stays)
+    s.edit ([] (Settings& x) { x.melodyFollows = false; });
+    CHECK (!s.output()->melodyChanged);
+    s.clearChordOverride (0);
+    CHECK (s.output()->chords[0].chord.name() == "C");
+}
+
+static void testLockRandomizeUndo()
+{
+    Session s;
+    s.loadMidi (writeMidi (cMajorMelody(), 150, "m"), "mel.mid");
+    auto before = s.output();
+
+    s.randomizePart (Arpeggio);
+    auto after = s.output();
+    bool arpChanged = before->parts[Arpeggio].size() != after->parts[Arpeggio].size();
+    for (size_t i = 0; !arpChanged && i < before->parts[Arpeggio].size(); ++i)
+        arpChanged = before->parts[Arpeggio][i].pitch != after->parts[Arpeggio][i].pitch;
+    // (variant may be identical for some seeds; try a few)
+    for (int i = 0; i < 6 && !arpChanged; ++i)
+    {
+        s.randomizePart (Arpeggio);
+        auto o = s.output();
+        for (size_t j = 0; j < o->parts[Arpeggio].size(); ++j) arpChanged = arpChanged || o->parts[Arpeggio][j].pitch != before->parts[Arpeggio][j].pitch;
+    }
+    CHECK (arpChanged);
+    CHECK (before->parts[Kick].size() == s.output()->parts[Kick].size());
+
+    // lock keeps notes while the progression changes
+    s.edit ([] (Settings& x) { x.parts[BassSustained].lock = true; });
+    auto locked = s.output()->parts[BassSustained];
+    s.edit ([] (Settings& x) { x.progression = 2; });
+    auto o2 = s.output();
+    CHECK (o2->parts[BassSustained].size() == locked.size());
+    for (size_t i = 0; i < locked.size(); ++i) CHECK (o2->parts[BassSustained][i].pitch == locked[i].pitch);
+
+    // undo / redo
+    CHECK (s.canUndo());
+    CHECK (s.settings().progression == 2);
+    CHECK (s.undo());
+    CHECK (s.settings().progression == 0);
+    CHECK (s.canRedo());
+    CHECK (s.redo());
+    CHECK (s.settings().progression == 2);
+
+    // mute / solo
+    s.edit ([] (Settings& x) { x.parts[Kick].mute = true; });
+    CHECK (!s.audible (Kick) && s.audible (Arpeggio));
+    s.edit ([] (Settings& x) { x.parts[Harmony].solo = true; });
+    CHECK (s.audible (Harmony) && !s.audible (Arpeggio));
+}
+
+static void testStateAndPresets()
+{
+    Session s;
+    s.loadMidi (writeMidi (cMajorMelody(), 150, "m"), "my melody.mid");
+    s.applyPreset (factoryPresets()[3]);
+    s.setChordOverride (1, makeChord (2, { 0, 3, 7 }));
+    s.randomizeProgression();
+    const std::string st = s.saveState();
+
+    Session t;
+    CHECK (t.loadState (st));
+    CHECK (t.settings().serialize() == s.settings().serialize());
+    CHECK (t.inputName() == "my melody.mid");
+    CHECK (t.output()->parts[Kick].size() == s.output()->parts[Kick].size());
+    for (int p = 0; p < NumParts; ++p) CHECK (t.output()->parts[size_t (p)].size() == s.output()->parts[size_t (p)].size());
+    CHECK (!t.loadState ("garbage"));
+
+    Session u;
+    u.loadMidi (writeMidi (cMajorMelody(), 150, "m"), "x.mid");
+    u.applyPresetText (s.presetText());
+    CHECK (u.settings().noteLength == s.settings().noteLength);
+    CHECK (u.settings().overrides.empty());   // overrides are not part of a preset
+    CHECK (u.fileStem() == "x");
+    CHECK (readMidi (u.exportPart (Kick)).ok);
+}
+
+static void testOtherInputs()
+{
+    Notes chords;  // Am F C G, each bar a block chord
+    const int ch[4][3] = { { 57, 60, 64 }, { 53, 57, 60 }, { 60, 64, 67 }, { 55, 59, 62 } };
+    for (int b = 0; b < 4; ++b) for (int i = 0; i < 3; ++i) chords.push_back ({ ch[b][i], b * kBar, kBar, 90 });
+    Session s; s.setInput (chords, 140, "chords.mid");
+    CHECK (s.output()->type == InputType::Chords);
+    std::string seq; for (auto& e : s.output()->chords) seq += e.chord.name() + " ";
+    CHECK (seq == "Am F C G ");
+    for (int p = 0; p < NumParts; ++p) CHECK (!s.output()->parts[size_t (p)].empty());
+
+    Notes bass;
+    const int r[4] = { 33, 29, 36, 31 };
+    for (int b = 0; b < 4; ++b) for (int i = 0; i < 4; ++i) bass.push_back ({ r[b], b * kBar + i * kPPQ, kPPQ, 100 });
+    Session t; t.setInput (bass, 140, "bass.mid");
+    CHECK (t.output()->type == InputType::Bass);
+    CHECK (t.output()->chords[0].chord.root == 9);
+    for (int p = 0; p < NumParts; ++p) CHECK (!t.output()->parts[size_t (p)].empty());
+
+    // single-note / short input must not crash
+    Session u; u.setInput ({ N (60, 0, 2) }, 120, "one.mid");
+    CHECK (u.output()->valid && u.output()->bars == 1);
+    u.edit ([] (Settings& x) { x.passing = x.special = x.enhanced = true; });
+}
+
+int main()
+{
+    testMidiRoundTrip();
+    testDetection();
+    testChords();
+    testProgressionAndParts();
+    testSettingsEffects();
+    testOverridesAndFollow();
+    testLockRandomizeUndo();
+    testStateAndPresets();
+    testOtherInputs();
+    if (failures == 0) std::printf ("All engine tests passed.\n");
+    return failures == 0 ? 0 : 1;
+}

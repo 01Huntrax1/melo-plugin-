@@ -1,0 +1,76 @@
+#pragma once
+// Melo engine - basic types. No JUCE dependency, so it can be unit tested anywhere.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace melo
+{
+constexpr int kPPQ = 480;       // ticks per quarter note
+constexpr int kBar = kPPQ * 4;  // 4/4 only
+constexpr int kMaxBars = 64;
+
+struct Note
+{
+    int pitch = 60;
+    int start = 0;
+    int length = kPPQ;
+    int velocity = 100;
+    int end() const { return start + length; }
+};
+using Notes = std::vector<Note>;
+
+inline int mod12 (int x) { return ((x % 12) + 12) % 12; }
+
+enum class InputType { Melody, Chords, Bass };
+
+inline const char* inputTypeName (InputType t)
+{
+    switch (t)
+    {
+        case InputType::Melody: return "MELODY";
+        case InputType::Chords: return "CHORDS";
+        case InputType::Bass:   return "BASS";
+    }
+    return "?";
+}
+
+enum PartId : int
+{
+    Harmony = 0, ChordsPerNote, ChordsHarmonized, ChordsPad, Arpeggio,
+    BassPerNote, BassSustained, BassUpDown, Kick, Orchestra,
+    NumParts
+};
+
+inline const char* partName (int p)
+{
+    static const char* n[] = { "Harmony", "Chords per note", "Chords harmonized", "Chords pad",
+                               "Arpeggio", "Bass per note", "Bass sustained", "Bass up-down",
+                               "Kick", "Orchestra" };
+    return n[p];
+}
+
+inline const char* partFileName (int p)
+{
+    static const char* n[] = { "Harmony", "Chords-per-note", "Chords-harmonized", "Chords-pad",
+                               "Arpeggio", "Bass-per-note", "Bass-sustained", "Bass-up-down",
+                               "Kick", "Orchestra" };
+    return n[p];
+}
+
+// Small deterministic RNG (identical results on every platform / compiler).
+struct Rng
+{
+    uint32_t s;
+    explicit Rng (uint32_t seed) : s (seed * 2654435761u + 0x9E3779B9u) { if (s == 0) s = 1; next(); next(); }
+    uint32_t next() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
+    int range (int n) { return n <= 1 ? 0 : int (next() % uint32_t (n)); }
+    double unit() { return (next() >> 8) / 16777216.0; }
+    bool chance (double p) { return unit() < p; }
+};
+
+} // namespace melo

@@ -1,0 +1,48 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  engine-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run engine tests
+        run: |
+          cmake -S . -B build -DMELO_BUILD_PLUGIN=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+
+  plugin:
+    needs: engine-tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+            extra: -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          - os: macos-latest
+            name: macOS
+            extra: -DCMAKE_OSX_ARCHITECTURES=arm64;x86_64
+    runs-on: ${{ matrix.os }}
+    name: Plugin (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DMELO_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release "${{ matrix.extra }}"
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Collect artefacts
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp -R build/Melo_artefacts/Release/VST3 dist/ || true
+          cp -R build/Melo_artefacts/Release/AU dist/ || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Melo-${{ matrix.name }}
+          path: dist
