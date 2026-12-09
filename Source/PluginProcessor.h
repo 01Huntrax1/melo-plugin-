@@ -41,6 +41,9 @@ public:
     void applyUserPresetText (const juce::String& text);
     bool undo();
     bool redo();
+    void editInputNotes (const melo::Notes& notes);
+    void setPartNotes (int part, const melo::Notes& notes);
+    void resetPartNotes (int part);
 
     juce::File libraryDirectory() const;
     juce::File tempDirectory() const;

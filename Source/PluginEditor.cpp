@@ -140,7 +140,7 @@ MeloEditor::MeloEditor (MeloProcessor& p)
     setLookAndFeel (&laf);
 
     auto add = [this] (juce::Component& c) { addAndMakeVisible (c); };
-    for (auto* b : { &undoBtn, &redoBtn, &prevPreset, &nextPreset, &presetBtn, &libraryBtn, &settingsBtn, &loadBtn, &randomizeBtn, &exportBtn })
+    for (auto* b : { &undoBtn, &redoBtn, &prevPreset, &nextPreset, &presetBtn, &libraryBtn, &settingsBtn, &loadBtn, &randomizeBtn, &exportBtn, &editBtn })
         add (*b);
 
     undoBtn.onClick = [this] { proc.undo(); };
@@ -152,6 +152,9 @@ MeloEditor::MeloEditor (MeloProcessor& p)
     settingsBtn.setClickingTogglesState (true);
     settingsBtn.onClick = [this] { settingsOpen = settingsBtn.getToggleState(); resized(); repaint(); };
     loadBtn.onClick = [this] { chooseFile(); };
+    editBtn.onClick = [this] { openInputRoll(); };
+    editBtn.setTooltip ("Edit the input notes in a piano roll (or draw a melody from scratch)");
+    inputRoll.onDoubleClick = [this] { openInputRoll(); };
     randomizeBtn.onClick = [this] { proc.session.randomizeProgression(); proc.edit ([] (melo::Settings&) {}); proc.sendChangeMessage(); };
     exportBtn.onClick = [this] { exportPack(); };
     exportBtn.setTooltip ("Exports all audible parts (respects mute / solo)");
@@ -202,6 +205,7 @@ MeloEditor::MeloEditor (MeloProcessor& p)
     {
         auto& r = rows[size_t (i)];
         add (r.roll);
+        r.roll.onDoubleClick = [this, i] { openPartRoll (i); };
         for (auto* b : { &r.solo, &r.mute, &r.lock }) { b->setClickingTogglesState (true); }
         r.solo.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe0c030));
         r.mute.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffd04a4a));
@@ -245,6 +249,7 @@ MeloEditor::~MeloEditor()
 // ---- layout / painting -----------------------------------------------------------
 void MeloEditor::resized()
 {
+    if (panel) panel->setBounds (getLocalBounds());
     auto area = getLocalBounds().reduced (14, 0);
     auto top = area.removeFromTop (48).reduced (0, 8);
     undoBtn.setBounds (top.removeFromLeft (60)); top.removeFromLeft (6);
@@ -276,6 +281,7 @@ void MeloEditor::resized()
 
     inputHeader = area.removeFromTop (30);
     loadBtn.setBounds (inputHeader.removeFromRight (120).reduced (0, 3));
+    editBtn.setBounds (inputHeader.removeFromRight (80).reduced (0, 3).translated (-6, 0));
     inputRoll.setBounds (area.removeFromTop (110));
     area.removeFromTop (4);
     inputChords.setBounds (area.removeFromTop (26));
@@ -375,7 +381,7 @@ void MeloEditor::paint (juce::Graphics& g)
         const bool audible = proc.session.audible (i);
         g.setColour (audible ? kText : kDim.withAlpha (0.6f));
         g.setFont (juce::FontOptions (13.0f));
-        g.drawText (melo::partName (i), 14, b.getY(), 140, b.getHeight(), juce::Justification::centredLeft);
+        g.drawText (juce::String (melo::partName (i)) + (proc.session.partEdited (i) ? " *" : ""), 14, b.getY(), 140, b.getHeight(), juce::Justification::centredLeft);
     }
     g.setColour (kDim);
     g.setFont (juce::FontOptions (12.0f));
@@ -601,4 +607,40 @@ void MeloEditor::showChordMenu (int bar, juce::Point<int> pos)
                          else if (r >= 200 && r < 300) edit ([&] (melo::Settings& s) { s.overrides[bar] = special_[size_t (r - 200)]; });
                          else if (r == 300) edit ([bar] (melo::Settings& s) { s.overrides.erase (bar); });
                      });
+}
+
+// ---- MIDI editing ----------------------------------------------------------------
+void MeloEditor::openRoll (const juce::String& title, const melo::Notes& notes, int bars, std::function<void (melo::Notes)> apply)
+{
+    if (panel) return;
+    panel = std::make_unique<ui::PianoRollPanel> (title, notes, bars, proc.session.bpm(), std::move (apply), [this] { closeRoll(); });
+    addAndMakeVisible (*panel);
+    panel->setBounds (getLocalBounds());
+    panel->toFront (true);
+    panel->grabFocus();
+}
+
+void MeloEditor::closeRoll()
+{
+    // may be called from inside the panel's own button callback: delete asynchronously
+    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MeloEditor> (this)]
+    {
+        if (safe != nullptr) { safe->panel.reset(); safe->repaint(); }
+    });
+}
+
+void MeloEditor::openInputRoll()
+{
+    const bool has = proc.session.hasInput();
+    const melo::Notes notes = has ? proc.session.analysis().notes : melo::Notes {};
+    const int bars = has ? std::min (melo::kMaxBars, proc.session.analysis().bars + 2) : 4;
+    openRoll (has ? "Input: " + juce::String (proc.session.inputName()) : juce::String ("New melody"), notes, bars,
+              [this] (melo::Notes n) { proc.editInputNotes (n); setStatus ("Input edited"); });
+}
+
+void MeloEditor::openPartRoll (int part)
+{
+    if (!out || !out->valid) { setStatus ("Load or draw a MIDI first."); return; }
+    openRoll (melo::partName (part), out->parts[size_t (part)], out->totalTicks / melo::kBar,
+              [this, part] (melo::Notes n) { proc.setPartNotes (part, n); setStatus (juce::String (melo::partName (part)) + " edited (randomize resets it)"); });
 }

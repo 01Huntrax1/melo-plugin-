@@ -102,6 +102,10 @@ void MeloProcessor::edit (const std::function<void (melo::Settings&)>& fn)
 bool MeloProcessor::undo() { const bool r = session.undo(); updateShared(); sendChangeMessage(); return r; }
 bool MeloProcessor::redo() { const bool r = session.redo(); updateShared(); sendChangeMessage(); return r; }
 
+void MeloProcessor::editInputNotes (const melo::Notes& notes) { session.editInput (notes); updateShared(); sendChangeMessage(); }
+void MeloProcessor::setPartNotes (int part, const melo::Notes& notes) { session.setPartNotes (part, notes); updateShared(); sendChangeMessage(); }
+void MeloProcessor::resetPartNotes (int part) { session.resetPart (part); updateShared(); sendChangeMessage(); }
+
 void MeloProcessor::applyFactoryPreset (int index)
 {
     const auto& fp = melo::factoryPresets();

@@ -49,7 +49,8 @@ if(MELO_BUILD_PLUGIN)
 
   target_sources(Melo PRIVATE
     Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    Source/PluginEditor.cpp
+    Source/PianoRollEditor.cpp)
 
   target_include_directories(Melo PRIVATE Source)
   target_compile_definitions(Melo PUBLIC

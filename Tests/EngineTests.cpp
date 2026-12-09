@@ -244,8 +244,60 @@ static void testOtherInputs()
     u.edit ([] (Settings& x) { x.passing = x.special = x.enhanced = true; });
 }
 
+static void testMidiEditing()
+{
+    Session s;
+    s.loadMidi (writeMidi (cMajorMelody(), 150, "m"), "mel.mid");
+    s.setChordOverride (1, makeChord (2, { 0, 3, 7 }));
+
+    // edit the input melody: remove the last bar, add a note
+    Notes n = s.analysis().notes;
+    n.resize (12);
+    n.push_back (N (60, 48, 4));          // bar 4 (index 3)
+    s.editInput (n);
+    CHECK (s.analysis().notes.size() == 13);
+    CHECK (s.output()->bars == 4);
+    CHECK (s.settings().overrides.count (1) == 1);   // overrides inside the range survive
+
+    // extend by drawing into a 5th bar
+    n = s.analysis().notes; n.push_back (N (64, 64, 4));
+    s.editInput (n);
+    CHECK (s.output()->bars == 5);
+    CHECK (s.undo());
+    CHECK (s.output()->bars == 4);
+    CHECK (s.redo());
+    CHECK (s.output()->bars == 5);
+
+    // manual part edit survives setting changes, randomize resets it
+    Notes kick = { { 30, 0, 100, 120 } };
+    s.setPartNotes (Kick, kick);
+    CHECK (s.partEdited (Kick) && s.output()->parts[Kick].size() == 1);
+    s.edit ([] (Settings& x) { x.progression = 1; });
+    CHECK (s.output()->parts[Kick].size() == 1);
+    CHECK (s.undo());                       // undo the settings change
+    CHECK (s.partEdited (Kick));
+    CHECK (s.undo());                       // undo the part edit
+    CHECK (!s.partEdited (Kick) && s.output()->parts[Kick].size() > 1);
+    s.setPartNotes (Kick, kick);
+    s.randomizePart (Kick);
+    CHECK (!s.partEdited (Kick));
+
+    // persistence of manual edits
+    s.setPartNotes (Arpeggio, { { 70, 0, 240, 90 }, { 72, 240, 240, 90 } });
+    Session t; CHECK (t.loadState (s.saveState()));
+    CHECK (t.partEdited (Arpeggio) && t.output()->parts[Arpeggio].size() == 2);
+    CHECK (t.analysis().notes.size() == s.analysis().notes.size());
+
+    // drawing a melody from scratch
+    Session e;
+    e.editInput ({ N (60, 0, 4), N (64, 4, 4), N (67, 8, 4) });
+    CHECK (e.output() && e.output()->valid && e.hasInput());
+    CHECK (e.undo() && !e.hasInput());
+}
+
 int main()
 {
+    testMidiEditing();
     testMidiRoundTrip();
     testDetection();
     testChords();

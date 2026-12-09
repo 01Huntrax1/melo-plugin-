@@ -3,6 +3,7 @@
 #include "Generator.h"
 #include "MidiFile.h"
 #include <memory>
+#include <optional>
 
 namespace melo
 {
@@ -49,6 +50,7 @@ public:
         pushUndo();
         analysis_ = analyseInput (notes, bpm);
         inputName_ = name;
+        for (auto& m : manual_) m.reset();
         settings_.overrides.clear();
         for (auto& p : settings_.parts) { p.lock = false; p.seed = 0; }
         settings_.seed = 0;
@@ -65,17 +67,52 @@ public:
 
     void edit (const std::function<void (Settings&)>& fn)
     {
+        Snap snap = makeSnap();
         const std::string before = settings_.serialize();
         fn (settings_);
         settings_.noteLength = std::clamp (settings_.noteLength, 0.35, 1.0);
         if (settings_.serialize() == before) return;
-        undo_.push_back (snapshot (before));
+        undo_.push_back (std::move (snap));
         redo_.clear();
         regenerate();
     }
 
+    // ---- MIDI editing -----------------------------------------------------------
+    // Replace the input notes (melody / chords / bass). Everything is regenerated; manual part edits are dropped.
+    void editInput (Notes notes)
+    {
+        notes.erase (std::remove_if (notes.begin(), notes.end(), [] (const Note& n) { return n.start < 0 || n.length < 1; }), notes.end());
+        if (notes.empty()) return;
+        pushUndo();
+        const double bpm = analysis_.valid ? analysis_.bpm : 120.0;
+        analysis_ = analyseInput (notes, bpm);
+        if (inputName_.empty()) inputName_ = "Melody";
+        for (auto it = settings_.overrides.begin(); it != settings_.overrides.end();)
+            it = it->first >= analysis_.bars ? settings_.overrides.erase (it) : std::next (it);
+        for (auto& m : manual_) m.reset();
+        regenerate();
+    }
+
+    // Replace the notes of one generated part by hand. Survives progression / setting changes until the part is randomized.
+    void setPartNotes (int p, Notes notes)
+    {
+        if (p < 0 || p >= NumParts || !analysis_.valid) return;
+        std::stable_sort (notes.begin(), notes.end(), [] (const Note& a, const Note& b) { return a.start != b.start ? a.start < b.start : a.pitch < b.pitch; });
+        pushUndo();
+        manual_[size_t (p)] = std::move (notes);
+        regenerate();
+    }
+    bool partEdited (int p) const { return manual_[size_t (p)].has_value(); }
+    void resetPart (int p) { if (!partEdited (p)) return; pushUndo(); manual_[size_t (p)].reset(); regenerate(); }
+
     void randomizeProgression() { edit ([] (Settings& s) { ++s.seed; }); }
-    void randomizePart (int p) { edit ([p] (Settings& s) { ++s.parts[size_t (p)].seed; }); }
+    void randomizePart (int p)
+    {
+        pushUndo();
+        ++settings_.parts[size_t (p)].seed;
+        manual_[size_t (p)].reset();
+        regenerate();
+    }
     void setChordOverride (int bar, const Chord& c) { edit ([&] (Settings& s) { s.overrides[bar] = c; }); }
     void clearChordOverride (int bar) { edit ([&] (Settings& s) { s.overrides.erase (bar); }); }
 
@@ -179,7 +216,15 @@ public:
         std::ostringstream o;
         o << "MELO1\nname=" << inputName_ << "\nbpm=" << analysis_.bpm << "\nnotes=";
         for (auto& n : analysis_.notes) o << n.pitch << "," << n.start << "," << n.length << "," << n.velocity << ";";
-        o << "\n[settings]\n" << settings_.serialize();
+        o << "\n";
+        for (int p = 0; p < NumParts; ++p)
+            if (manual_[size_t (p)])
+            {
+                o << "m" << p << "=";
+                for (auto& n : *manual_[size_t (p)]) o << n.pitch << "," << n.start << "," << n.length << "," << n.velocity << ";";
+                o << "\n";
+            }
+        o << "[settings]\n" << settings_.serialize();
         return o.str();
     }
 
@@ -189,6 +234,7 @@ public:
         const auto sp = text.find ("[settings]\n");
         std::istringstream in (text.substr (0, sp));
         std::string line, name; double bpm = 120; Notes notes;
+        std::array<std::optional<Notes>, NumParts> manualLoaded;
         while (std::getline (in, line))
         {
             const auto eq = line.find ('=');
@@ -196,7 +242,21 @@ public:
             const std::string k = line.substr (0, eq), v = line.substr (eq + 1);
             try
             {
-                if (k == "name") name = v;
+                if (k.size() >= 2 && k[0] == 'm' && std::isdigit (uint8_t (k[1])))
+                {
+                    const int pi = std::stoi (k.substr (1));
+                    if (pi >= 0 && pi < NumParts)
+                    {
+                        Notes mn; std::istringstream ns (v); std::string item;
+                        while (std::getline (ns, item, ';'))
+                        {
+                            Note n; char c; std::istringstream is (item);
+                            if (is >> n.pitch >> c >> n.start >> c >> n.length >> c >> n.velocity) mn.push_back (n);
+                        }
+                        manualLoaded[size_t (pi)] = std::move (mn);
+                    }
+                }
+                else if (k == "name") name = v;
                 else if (k == "bpm") bpm = std::stod (v);
                 else if (k == "notes")
                 {
@@ -213,38 +273,56 @@ public:
         inputName_ = name;
         analysis_ = analyseInput (notes, bpm);
         settings_ = sp == std::string::npos ? Settings() : Settings::parse (text.substr (sp + 11));
+        manual_ = manualLoaded;
         undo_.clear(); redo_.clear();
         regenerate();
         return true;
     }
 
 private:
-    struct Snap { Settings s; };
-    Snap snapshot (const std::string& text) const { return { Settings::parse (text) }; }
+    struct Snap
+    {
+        Settings s;
+        Notes input;
+        double bpm = 120.0;
+        std::string name;
+        std::array<std::optional<Notes>, NumParts> manual;
+    };
+    Snap makeSnap() const { return { settings_, analysis_.valid ? analysis_.notes : Notes {}, analysis_.bpm, inputName_, manual_ }; }
+    void restore (const Snap& sn)
+    {
+        settings_ = sn.s;
+        analysis_ = sn.input.empty() ? InputAnalysis() : analyseInput (sn.input, sn.bpm);
+        inputName_ = sn.name;
+        manual_ = sn.manual;
+    }
 
     bool step (std::vector<Snap>& from, std::vector<Snap>& to)
     {
         if (from.empty()) return false;
-        to.push_back ({ settings_ });
-        settings_ = from.back().s;
+        to.push_back (makeSnap());
+        restore (from.back());
         from.pop_back();
         regenerate();
         return true;
     }
-    void pushUndo() { undo_.push_back ({ settings_ }); redo_.clear(); }
+    void pushUndo() { undo_.push_back (makeSnap()); redo_.clear(); }
 
     void regenerate()
     {
         auto prev = std::atomic_load (&output_);
         if (!analysis_.valid) { std::atomic_store (&output_, std::make_shared<const Output>()); progs_ = {}; return; }
         progs_ = buildProgressions (analysis_, scaleFor (analysis_, settings_), settings_.seed);
-        std::atomic_store (&output_, std::make_shared<const Output> (generate (analysis_, progs_, settings_, prev.get())));
+        Output o = generate (analysis_, progs_, settings_, prev.get());
+        for (int p = 0; p < NumParts; ++p) if (manual_[size_t (p)]) o.parts[size_t (p)] = *manual_[size_t (p)];
+        std::atomic_store (&output_, std::make_shared<const Output> (std::move (o)));
     }
 
     InputAnalysis analysis_;
     Settings settings_;
     std::string inputName_;
     ProgressionSet progs_;
+    std::array<std::optional<Notes>, NumParts> manual_;
     std::vector<Snap> undo_, redo_;
     std::shared_ptr<const Output> output_;
 };

@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
+#include "PianoRollEditor.h"
 
 namespace ui
 {
@@ -13,6 +14,8 @@ public:
         notes = n; totalTicks = std::max (1, ticks); colour = c; this->bright = bright; repaint();
     }
     void paint (juce::Graphics&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override { if (onDoubleClick) onDoubleClick(); }
+    std::function<void()> onDoubleClick;
 
 private:
     melo::Notes notes;
@@ -98,6 +101,10 @@ private:
     juce::StringArray userPresetNames() const;
     int presetCount() const { return int (melo::factoryPresets().size()) + userPresetNames().size(); }
     juce::String presetName() const;
+    void openInputRoll();
+    void openPartRoll (int part);
+    void openRoll (const juce::String& title, const melo::Notes& notes, int bars, std::function<void (melo::Notes)> apply);
+    void closeRoll();
     void setStatus (const juce::String& s) { status = s; repaint (statusArea); }
 
     MeloProcessor& proc;
@@ -113,7 +120,7 @@ private:
     juce::Slider noteLength;
     juce::Label noteLengthLabel { {}, "Note length" };
     // input
-    juce::TextButton loadBtn { "Load MIDI..." };
+    juce::TextButton loadBtn { "Load MIDI..." }, editBtn { "Edit..." };
     ui::RollView inputRoll;
     ui::ChordRow inputChords { false };
     // chords
@@ -130,6 +137,7 @@ private:
     std::shared_ptr<const melo::Output> out;
     std::array<std::string, 4> progLabels;
     std::unique_ptr<juce::FileChooser> chooser;
+    std::unique_ptr<ui::PianoRollPanel> panel;
     juce::String status;
     juce::Rectangle<int> statusArea, inputHeader, chordsHeader, partsHeader, settingsArea;
 

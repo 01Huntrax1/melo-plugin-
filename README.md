@@ -17,6 +17,11 @@ Independent re-implementation of the idea; not affiliated with any commercial pr
   Bass up-down (1/8), Kick (root notes), Orchestra.
 - Per part: **Solo / Mute / Randomize / Lock**.
 - Settings: Double length, Triplets, Melody follows (melody chord tones follow swapped chords), Note length 35-100 %.
+- **MIDI editor** (piano roll): *Edit...* next to the input, or double-click the input / any part row.
+  Add notes (double-click), move, resize (right edge), delete (right-click / Delete), rubber-band select,
+  transpose / nudge with the arrow keys, quantize, velocity, grid (1/4 ... 1/32, triplets), zoom, *Save MIDI...*.
+  Editing the input regenerates all parts (you can also draw a melody from scratch); editing a part keeps your
+  version until you randomize that part. Everything is undoable and stored with the project.
 - Undo / Redo, factory presets with arrow stepping, a user **Library** (saved to your app-data folder).
 - Export: whole pack to a folder, a single part, or everything via drag & drop. Export respects mute / solo.
 
