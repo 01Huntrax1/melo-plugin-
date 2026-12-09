@@ -447,6 +447,14 @@ struct Ctx
     }
 };
 
+// The melody extracted from the input: the melody itself, the top voice of chords, or the (lifted) bass line.
+inline Notes genMelody (const Ctx& c, int)
+{
+    Notes o = c.rhythm;
+    for (auto& n : o) n.length = std::max (1, n.length);
+    return o;
+}
+
 inline Notes genHarmony (const Ctx& c, int v)
 {
     Notes o;
@@ -622,7 +630,7 @@ inline Output generate (const InputAnalysis& a, const ProgressionSet& ps, const 
     detail::Ctx ctx { tl, melody, sc, s, a.bars };
 
     using Gen = Notes (*) (const detail::Ctx&, int);
-    static const Gen gens[NumParts] = { detail::genHarmony, detail::genChordsPerNote, detail::genChordsHarmonized,
+    static const Gen gens[NumParts] = { detail::genMelody, detail::genHarmony, detail::genChordsPerNote, detail::genChordsHarmonized,
                                         detail::genPad, detail::genArp, detail::genBassPerNote, detail::genBassSustained,
                                         detail::genBassUpDown, detail::genKick, detail::genOrchestra };
     const int mul = s.doubleLength ? 2 : 1;

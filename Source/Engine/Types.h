@@ -41,14 +41,14 @@ inline const char* inputTypeName (InputType t)
 
 enum PartId : int
 {
-    Harmony = 0, ChordsPerNote, ChordsHarmonized, ChordsPad, Arpeggio,
+    Melody = 0, Harmony, ChordsPerNote, ChordsHarmonized, ChordsPad, Arpeggio,
     BassPerNote, BassSustained, BassUpDown, Kick, Orchestra,
     NumParts
 };
 
 inline const char* partName (int p)
 {
-    static const char* n[] = { "Harmony", "Chords per note", "Chords harmonized", "Chords pad",
+    static const char* n[] = { "Melody", "Harmony", "Chords per note", "Chords harmonized", "Chords pad",
                                "Arpeggio", "Bass per note", "Bass sustained", "Bass up-down",
                                "Kick", "Orchestra" };
     return n[p];
@@ -56,7 +56,7 @@ inline const char* partName (int p)
 
 inline const char* partFileName (int p)
 {
-    static const char* n[] = { "Harmony", "Chords-per-note", "Chords-harmonized", "Chords-pad",
+    static const char* n[] = { "Melody", "Harmony", "Chords-per-note", "Chords-harmonized", "Chords-pad",
                                "Arpeggio", "Bass-per-note", "Bass-sustained", "Bass-up-down",
                                "Kick", "Orchestra" };
     return n[p];

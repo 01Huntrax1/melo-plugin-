@@ -236,7 +236,7 @@ MeloEditor::MeloEditor (MeloProcessor& p)
     add (*dragAll);
 
     proc.addChangeListener (this);
-    setSize (1000, 800);   // last: resized() needs every child to exist
+    setSize (1000, 840);   // last: resized() needs every child to exist
     refresh();
 }
 

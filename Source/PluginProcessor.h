@@ -4,7 +4,7 @@
 
 // Melo: a MIDI generator. It writes the other parts around a melody / chords / bass you load.
 // The generated parts can be dragged into the DAW as MIDI files, or played live on MIDI
-// channels 1-10 (one per part) in sync with the host transport.
+// channels 1-11 (one per part) in sync with the host transport.
 class MeloProcessor : public juce::AudioProcessor,
                       public juce::ChangeBroadcaster
 {
@@ -60,7 +60,7 @@ private:
     void updateShared();
     void allNotesOff (juce::MidiBuffer&, int samplePos);
 
-    std::atomic<uint32_t> audibleMask { 0x3FF };
+    std::atomic<uint32_t> audibleMask { (1u << melo::NumParts) - 1u };
     double sampleRate_ = 44100.0;
     double lastEndPpq_ = -1.0;
     bool wasPlaying_ = false;

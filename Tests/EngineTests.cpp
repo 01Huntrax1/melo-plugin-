@@ -87,6 +87,7 @@ static void testProgressionAndParts()
         CHECK (!o->parts[size_t (p)].empty());
         for (auto& n : o->parts[size_t (p)]) { CHECK (n.pitch >= 0 && n.pitch <= 127); CHECK (n.length >= 1); CHECK (n.start >= 0 && n.start < o->totalTicks); }
     }
+    CHECK (o->parts[Melody].size() == 16);
     CHECK (o->parts[BassSustained].size() == 4);
     CHECK (o->parts[ChordsPad].size() == 12);
     CHECK (o->parts[Kick].size() == 16);
@@ -228,6 +229,8 @@ static void testOtherInputs()
     CHECK (s.output()->type == InputType::Chords);
     std::string seq; for (auto& e : s.output()->chords) seq += e.chord.name() + " ";
     CHECK (seq == "Am F C G ");
+    CHECK (s.output()->parts[Melody].size() == 4);   // top voice of each block chord
+    CHECK (s.output()->parts[Melody][0].pitch == 64);
     for (int p = 0; p < NumParts; ++p) CHECK (!s.output()->parts[size_t (p)].empty());
 
     Notes bass;

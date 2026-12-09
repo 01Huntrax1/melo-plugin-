@@ -173,12 +173,6 @@ juce::Array<juce::File> MeloProcessor::writePack (const juce::File& folder) cons
     if (!out || !out->valid) return files;
     for (int p = 0; p < melo::NumParts; ++p)
         if (session.audible (p)) files.add (writePart (folder, p));
-    if (out->melodyChanged)
-    {
-        auto f = folder.getChildFile (juce::String (session.fileStem()) + "_Melody.mid");
-        writeBytes (f, session.exportMelody());
-        files.add (f);
-    }
     return files;
 }
 

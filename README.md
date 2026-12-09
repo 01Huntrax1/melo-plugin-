@@ -3,7 +3,7 @@
 A MIDI-generator plugin for melody-driven producers (Hardstyle, Euphoric, Rawphoric, Rawstyle, Hardcore, Uptempo ...).
 You load a MIDI file; Melo detects whether it is a **melody, chords or bass**, detects the **key**, and writes the
 other parts around it. It never writes the melody for you. Melo makes no sound itself - drag the generated MIDI
-into your DAW, or let it play the parts on MIDI channels 1-10 in sync with the host transport.
+into your DAW, or let it play the parts on MIDI channels 1-11 in sync with the host transport.
 
 Independent re-implementation of the idea; not affiliated with any commercial product.
 
@@ -13,7 +13,7 @@ Independent re-implementation of the idea; not affiliated with any commercial pr
 - **4 progressions** that fit the input, bar by bar. Click any chord to swap it (*simple* diatonic or *special* borrowed chord).
 - **Special** chords (modal interchange, e.g. the iv borrowed from Aeolian), **Enhanced** chords (add9 / add11 / sus2 / sus4),
   **Passing** chords in the last beat of a bar, **Randomize**.
-- 10 generated parts: Harmony, Chords per note, Chords harmonized, Chords pad, Arpeggio, Bass per note, Bass sustained,
+- 11 tracks: the extracted Melody (melody, top voice of chords, or lifted bass line) plus Harmony, Chords per note, Chords harmonized, Chords pad, Arpeggio, Bass per note, Bass sustained,
   Bass up-down (1/8), Kick (root notes), Orchestra.
 - Per part: **Solo / Mute / Randomize / Lock**.
 - Settings: Double length, Triplets, Melody follows (melody chord tones follow swapped chords), Note length 35-100 %.
@@ -50,4 +50,4 @@ GitHub Actions builds Windows and macOS binaries on every push (artifacts on the
 ## Notes
 
 - 4/4 only. Double length stretches everything x2; Triplets switches the grid of arpeggio, up-down bass and kick to triplets.
-- Live playback uses one MIDI channel per part (1-10) in the order of the part list.
+- Live playback uses one MIDI channel per part (1-10) in the order of the part list (Melody = channel 1).

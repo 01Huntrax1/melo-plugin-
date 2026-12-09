@@ -18,15 +18,15 @@ struct FactoryPreset
 
 inline const std::vector<FactoryPreset>& factoryPresets()
 {
-    //                                   len   dbl    trip   spec   enh    pass  prog   mute: Har CPN CHm Pad Arp BPN BSu BUD Kick Orch
+    //                                   len   dbl    trip   spec   enh    pass  prog   mute: Mel Har CPN CHm Pad Arp BPN BSu BUD Kick Orch
     static const std::vector<FactoryPreset> p = {
-        { "Init",              1.00, false, false, false, false, false, 0, { false, false, false, false, false, false, false, false, false, false } },
-        { "Hardstyle Classic", 0.90, false, false, false, false, false, 0, { false, false, true,  false, false, true,  true,  false, false, true  } },
-        { "Euphoric Lift",     0.95, false, false, false, true,  false, 1, { false, true,  false, false, false, true,  false, false, true,  false } },
-        { "Rawphoric Drive",   0.75, false, false, true,  false, false, 2, { false, false, true,  true,  true,  false, true,  false, false, true  } },
-        { "Rawstyle Gritty",   0.60, false, false, true,  true,  false, 3, { true,  true,  true,  false, true,  true,  true,  false, false, true  } },
-        { "Hardcore Stab",     0.45, false, false, false, false, true,  0, { true,  false, true,  true,  true,  false, true,  false, false, true  } },
-        { "Uptempo Rush",      0.50, false, true,  false, true,  true,  1, { true,  true,  true,  true,  false, true,  true,  false, false, true  } },
+        { "Init",              1.00, false, false, false, false, false, 0, { false, false, false, false, false, false, false, false, false, false, false } },
+        { "Hardstyle Classic", 0.90, false, false, false, false, false, 0, { false, false, false, true,  false, false, true,  true,  false, false, true  } },
+        { "Euphoric Lift",     0.95, false, false, false, true,  false, 1, { false, false, true,  false, false, false, true,  false, false, true,  false } },
+        { "Rawphoric Drive",   0.75, false, false, true,  false, false, 2, { false, false, false, true,  true,  true,  false, true,  false, false, true  } },
+        { "Rawstyle Gritty",   0.60, false, false, true,  true,  false, 3, { false, true,  true,  true,  false, true,  true,  true,  false, false, true  } },
+        { "Hardcore Stab",     0.45, false, false, false, false, true,  0, { false, true,  false, true,  true,  true,  false, true,  false, false, true  } },
+        { "Uptempo Rush",      0.50, false, true,  false, true,  true,  1, { false, true,  true,  true,  true,  false, true,  true,  false, false, true  } },
     };
     return p;
 }
