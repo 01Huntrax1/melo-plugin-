@@ -91,7 +91,7 @@ static void testProgressionAndParts()
     CHECK (o->parts[BassSustained].size() == 4);
     CHECK (o->parts[ChordsPad].size() == 12);
     CHECK (o->parts[Kick].size() == 16);
-    CHECK (o->parts[BassUpDown].size() == 32);
+    CHECK (o->parts[BassUpDown].size() == 16);   // off-beats only
     CHECK (o->parts[Arpeggio].size() == 64);
     CHECK (o->parts[BassPerNote].size() == 16);
     CHECK (o->parts[Kick][0].pitch == 24);
@@ -112,7 +112,7 @@ static void testSettingsEffects()
     CHECK (s.output()->parts[Kick].size() == base->parts[Kick].size());
     s.edit ([] (Settings& x) { x.doubleLength = false; x.triplets = true; });
     CHECK (s.output()->parts[Kick].size() == 24);        // 6 per bar
-    CHECK (s.output()->parts[BassUpDown].size() == 48);  // 12 per bar
+    CHECK (s.output()->parts[BassUpDown].size() == 24);  // 6 per bar
     s.edit ([] (Settings& x) { x.triplets = false; x.noteLength = 0.5; });
     CHECK (s.output()->parts[Kick][0].length < base->parts[Kick][0].length);
 
@@ -247,6 +247,48 @@ static void testOtherInputs()
     u.edit ([] (Settings& x) { x.passing = x.special = x.enhanced = true; });
 }
 
+static void testTheoryRules()
+{
+    // modal interchange: no borrowed minor v in major; Picardy third is the first borrowed chord in minor
+    for (auto& c : borrowedChords ({ 0, false })) CHECK (c.name() != "Gm");
+    CHECK (borrowedChords ({ 9, true })[0].name() == "A");
+
+    // reverse bass: only off-beats, never on the beat where the kick plays
+    Session s;
+    s.loadMidi (writeMidi (cMajorMelody(), 150, "m"), "mel.mid");
+    for (auto& n : s.output()->parts[BassUpDown]) CHECK (n.start % kPPQ == kPPQ / 2);
+    for (auto& n : s.output()->parts[Kick]) CHECK (n.start % kPPQ == 0);
+
+    // voice leading: C -> Am -> F -> G keeps common tones and never leaps more than a fourth
+    std::vector<Chord> prog = { diatonicChords ({ 0, false })[0], diatonicChords ({ 0, false })[5],
+                                diatonicChords ({ 0, false })[3], diatonicChords ({ 0, false })[4] };
+    std::vector<int> prev;
+    for (auto& ch : prog)
+    {
+        auto v = voiceLead (ch, prev, 60);
+        CHECK (v.size() == 3);
+        for (int p : v) CHECK (ch.hasPc (p));
+        if (!prev.empty()) for (size_t i = 0; i < 3; ++i) CHECK (std::abs (v[i] - prev[i]) <= 5);
+        prev = v;
+    }
+    auto c1 = voiceLead (prog[0], {}, 60), c2 = voiceLead (prog[1], c1, 60);
+    int common = 0; for (int p : c1) for (int q : c2) common += p == q;
+    CHECK (common >= 2);   // C and E stay in place when C moves to Am
+
+    // special chords in minor: Picardy third appears only on the last bar
+    Notes am;  // a minor melody, 4 bars
+    const int bars[4][4] = { { 69, 72, 76, 72 }, { 65, 69, 72, 69 }, { 67, 71, 74, 71 }, { 69, 72, 76, 69 } };
+    for (int b = 0; b < 4; ++b) for (int i = 0; i < 4; ++i) am.push_back (N (bars[b][i], b * 16 + i * 4, 4));
+    Session t; t.setInput (am, 150, "am.mid");
+    CHECK (t.output()->key.tonic == 9 && t.output()->key.minor);
+    for (int seed = 0; seed < 6; ++seed)
+    {
+        t.edit ([seed] (Settings& x) { x.special = true; x.seed = uint32_t (seed); });
+        for (auto& e : t.output()->chords)
+            if (e.chord.borrowed) CHECK (e.bar != 0 && (e.chord.root != 9 || e.bar == 3));
+    }
+}
+
 static void testMidiEditing()
 {
     Session s;
@@ -300,6 +342,7 @@ static void testMidiEditing()
 
 int main()
 {
+    testTheoryRules();
     testMidiEditing();
     testMidiRoundTrip();
     testDetection();

@@ -190,7 +190,7 @@ inline double transition (const Chord& a, const Chord& b, bool allowBorrowed)
     {
         case 5: s += 0.12; break;
         case 7: s += 0.06; break;
-        case 2: case 10: s += 0.05; break;
+        case 2: case 10: s += 0.05; break;   // stepwise root motion (e.g. VI -> V in minor)
         case 3: case 4: case 8: case 9: s += 0.05; break;
         case 0: s -= 0.20; break;
         default: s -= 0.10; break;
@@ -292,10 +292,12 @@ inline Timeline buildTimeline (const InputAnalysis& a, const Scale& sc, const st
         {
             const auto& w = a.barWeights[size_t (b)];
             const double cur = chordFit (chords[size_t (b)], w);
-            for (auto& c : bor)
+            for (size_t bi = 0; bi < bor.size(); ++bi)
             {
+                const Chord& c = bor[bi];
                 if (c.sameAs (chords[size_t (b)])) continue;
-                const double loss = cur - chordFit (c, w) + rng.unit() * 0.1;
+                if (sc.minor && c.root == sc.tonic && b != bars - 1) continue;   // Picardy third only closes a phrase
+                const double loss = cur - chordFit (c, w) + 0.03 * double (bi) + rng.unit() * 0.1;
                 if (loss < 0.45) cs.push_back ({ b, c, loss });
             }
         }
@@ -478,9 +480,11 @@ inline Notes genChordsPerNote (const Ctx& c, int v)
 {
     Notes o;
     const int center = v == 1 ? 52 : v == 2 ? 62 : 57;
+    std::vector<std::vector<int>> led;                    // voice-led voicing per chord event
+    for (auto& e : c.tl.events) led.push_back (voiceLead (e.chord, led.empty() ? std::vector<int>() : led.back(), center));
     for (auto& n : c.rhythm)
     {
-        auto voice = voiceNear (c.at (n.start).chord, center);
+        auto voice = led[size_t (&c.at (n.start) - &c.tl.events[0])];
         while (!voice.empty() && voice.back() >= n.pitch) for (auto& p : voice) p -= 12;
         for (int p : voice) c.add (o, p, n.start, n.length, 85);
     }
@@ -506,8 +510,12 @@ inline Notes genPad (const Ctx& c, int v)
 {
     Notes o;
     const int center = v == 1 ? 55 : v == 2 ? 65 : 60;
+    std::vector<int> prev;
     for (auto& e : c.tl.events)
-        for (int p : voiceNear (e.chord, center)) c.add (o, p, e.start, e.length, 80);
+    {
+        prev = voiceLead (e.chord, prev, center);
+        for (int p : prev) c.add (o, p, e.start, e.length, 80);
+    }
     return o;
 }
 
@@ -566,6 +574,8 @@ inline Notes genBassSustained (const Ctx& c, int v)
     return o;
 }
 
+// Hardstyle "reverse bass" feel: the bass sits on the off-beats between the kicks (so it never collides with
+// the pitched kick) and jumps between the root and its octave. Variants: every 1/8, or root-octave-fifth-octave.
 inline Notes genBassUpDown (const Ctx& c, int v)
 {
     Notes o;
@@ -573,14 +583,15 @@ inline Notes genBassUpDown (const Ctx& c, int v)
     for (auto& e : c.tl.events)
     {
         const int r = rootPitch (e.chord, 36), f = pitchAtOrAbove (mod12 (e.chord.root + 7), 36);
-        int k = 0;
+        int k = 0, n = 0;
         for (int t = e.start; t < e.start + e.length; t += step, ++k)
         {
+            if (v != 1 && v != 2 && k % 2 == 0) continue;            // default: off-beats only
             int p;
-            if (v == 1) p = (k % 2) ? r : r + 12;
+            if (v == 1) p = (k % 2) ? r + 12 : r;
             else if (v == 2) { static const int pat[4] = { 0, 12, 99, 12 }; p = pat[k % 4] == 99 ? f : r + pat[k % 4]; }
-            else p = (k % 2) ? r + 12 : r;
-            c.add (o, p, t, step, (k % 2) ? 90 : 105);
+            else p = (n++ % 2) ? r + 12 : r;
+            c.add (o, p, t, step, (k % 2) ? 105 : 90);
         }
     }
     return o;
@@ -607,17 +618,19 @@ inline Notes genOrchestra (const Ctx& c, int v)
 {
     Notes o;
     const int center = v == 1 ? 65 : v == 2 ? 57 : 60;
+    std::vector<int> prev;
     for (auto& e : c.tl.events)
     {
         const int low = rootPitch (e.chord, v == 2 ? 24 : 36);
         if (v != 1) c.add (o, low, e.start, e.length, 80);
         if (v == 2) c.add (o, low + 12, e.start, e.length, 75);
-        auto voice = voiceNear (e.chord, center);
-        for (int p : voice) c.add (o, p, e.start, e.length, 85);
-        if (v != 1) c.add (o, rootPitch (e.chord, voice.back() + 1), e.start, e.length, 75);
+        prev = voiceLead (e.chord, prev, center);
+        for (int p : prev) c.add (o, p, e.start, e.length, 85);
+        if (v != 1) c.add (o, rootPitch (e.chord, prev.back() + 1), e.start, e.length, 75);
     }
     return o;
 }
+
 } // namespace detail
 
 inline Output generate (const InputAnalysis& a, const ProgressionSet& ps, const Settings& s, const Output* previous)

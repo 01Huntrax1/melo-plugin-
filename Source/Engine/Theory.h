@@ -100,24 +100,26 @@ inline std::vector<Chord> diatonicChords (const Scale& sc)
     return r;
 }
 
-// Modal interchange: chords borrowed from the parallel mode.
+// Modal interchange: chords borrowed from the parallel mode, ordered by how common they are.
+//  - major key: chords involving b6 first (iv, bVI), then bVII and bIII. A minor v is NOT borrowed: it undermines the tonic.
+//  - minor key: the only really common one is the major tonic (Picardy third) at the end of a phrase;
+//    IV (Dorian) and bII (Neapolitan) are rarer colours.
 inline std::vector<Chord> borrowedChords (const Scale& sc)
 {
     std::vector<Chord> r;
     const std::vector<int> M { 0, 4, 7 }, m { 0, 3, 7 };
     if (!sc.minor)
     {
-        r.push_back (makeChord (sc.tonic + 5, m, -1, true));   // iv  (Aeolian)
-        r.push_back (makeChord (sc.tonic + 7, m, -1, true));   // v
-        r.push_back (makeChord (sc.tonic + 3, M, -1, true));   // bIII
+        r.push_back (makeChord (sc.tonic + 5, m, -1, true));   // iv   (Aeolian)
         r.push_back (makeChord (sc.tonic + 8, M, -1, true));   // bVI
         r.push_back (makeChord (sc.tonic + 10, M, -1, true));  // bVII
+        r.push_back (makeChord (sc.tonic + 3, M, -1, true));   // bIII
     }
     else
     {
-        r.push_back (makeChord (sc.tonic + 5, M, -1, true));   // IV  (Dorian)
-        r.push_back (makeChord (sc.tonic + 0, M, -1, true));   // I   (Picardy)
-        r.push_back (makeChord (sc.tonic + 1, M, -1, true));   // bII (Neapolitan)
+        r.push_back (makeChord (sc.tonic + 0, M, -1, true));   // I    (Picardy third)
+        r.push_back (makeChord (sc.tonic + 5, M, -1, true));   // IV   (Dorian)
+        r.push_back (makeChord (sc.tonic + 1, M, -1, true));   // bII  (Neapolitan)
     }
     return r;
 }
@@ -155,6 +157,40 @@ inline std::vector<int> chordTonesBelow (const Chord& c, int top, int n)
     std::sort (v.begin(), v.end(), std::greater<int>());
     if (int (v.size()) > n) v.resize (size_t (n));
     return v;
+}
+
+// Voice leading: keep common tones in the same voice, move the other voices as little as possible
+// (ideally by step, never more than a third), and stay close to `center` so the register does not drift.
+inline std::vector<int> voiceLead (const Chord& c, const std::vector<int>& prev, int center)
+{
+    if (prev.empty()) return voiceNear (c, center);
+    const int r0 = pitchAtOrBelow (c.root, center);
+    std::vector<int> base;
+    for (int i : c.iv) base.push_back (r0 + i);
+    std::sort (base.begin(), base.end());
+    std::vector<int> best;
+    double bestCost = 1e9;
+    for (int shift = -12; shift <= 12; shift += 12)
+        for (size_t k = 0; k < base.size(); ++k)
+        {
+            std::vector<int> v = base;
+            for (size_t j = 0; j < k; ++j) v[j] += 12;
+            for (auto& p : v) p += shift;
+            std::sort (v.begin(), v.end());
+            double cost = 0, mean = 0;
+            for (size_t i = 0; i < v.size(); ++i)
+            {
+                int d;
+                if (v.size() == prev.size()) d = std::abs (v[i] - prev[i]);
+                else { d = 99; for (int p : prev) d = std::min (d, std::abs (v[i] - p)); }
+                cost += d + (d > 4 ? 4.0 : 0.0);          // leaps larger than a third are penalised
+                mean += v[i];
+            }
+            mean /= double (v.size());
+            cost += 0.15 * std::abs (mean - center);
+            if (cost < bestCost) { bestCost = cost; best = v; }
+        }
+    return best;
 }
 
 // Root of the chord inside [lo, lo+11].
@@ -206,7 +242,8 @@ inline KeyInfo detectKey (const Notes& notes)
                 const double a = w[size_t (mod12 (t + i))] - mw, b = prof[i] - mp;
                 num += a * b; dw += a * a; dp += b * b;
             }
-            const double r = (dw > 0 && dp > 0) ? num / std::sqrt (dw * dp) : 0;
+            double r = (dw > 0 && dp > 0) ? num / std::sqrt (dw * dp) : 0;
+            if (minor) r += 0.02;   // the genres this is made for (euphoric / raw hardstyle) are mostly in minor keys
             if (r > bestR) { bestR = r; best.tonic = t; best.minor = minor == 1; best.confidence = r; }
         }
     return best;

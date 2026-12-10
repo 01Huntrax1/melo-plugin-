@@ -41,6 +41,15 @@ Only the engine + tests: `-DMELO_BUILD_PLUGIN=OFF`.
 
 GitHub Actions builds Windows and macOS binaries on every push (artifacts on the run page). They are unsigned.
 
+## Theory rules used
+
+- **Voice leading** (Pad, Orchestra, Chords per note): common tones stay in the same voice, other voices move as little as
+  possible (a third at most where it can), the register does not drift.
+- **Modal interchange**: major key borrows iv, bVI, bVII, bIII (a minor v is never borrowed); minor key uses the major tonic
+  (Picardy third) only on the last bar, IV (Dorian) and bII (Neapolitan) as rarer colours. The harmonic-minor V is a normal candidate in minor.
+- **Reverse bass**: *Bass up-down* plays on the off-beats between the kicks and alternates root / octave; the kick is pitched to the chord root.
+- Minor keys get a small preference in key detection (euphoric / raw hardstyle are mostly minor).
+
 ## Layout
 
 - `Source/Engine` - JUCE-free engine (MIDI I/O, analysis, chord search, part generators, session / undo / presets).
