@@ -140,13 +140,14 @@ MeloEditor::MeloEditor (MeloProcessor& p)
     setLookAndFeel (&laf);
 
     auto add = [this] (juce::Component& c) { addAndMakeVisible (c); };
-    for (auto* b : { &undoBtn, &redoBtn, &prevPreset, &nextPreset, &presetBtn, &libraryBtn, &settingsBtn, &loadBtn, &randomizeBtn, &exportBtn, &editBtn, &styleBox })
+    for (auto* b : { &undoBtn, &redoBtn, &prevPreset, &nextPreset, &presetBtn, &libraryBtn, &settingsBtn, &loadBtn, &randomizeBtn, &exportBtn, &editBtn })
         add (*b);
 
     styleBox.addItem ("Hardstyle", 1);
     styleBox.addItem ("Hardtekk", 2);
     styleBox.setTooltip ("Genre mode. Hardtekk: rolling 1/16 bass, minor rave stabs, short notes");
     styleBox.onChange = [this] { proc.session.setStyle (styleBox.getSelectedId() - 1); proc.edit ([] (melo::Settings&) {}); proc.sendChangeMessage(); };
+    addAndMakeVisible (styleBox);
     undoBtn.onClick = [this] { proc.undo(); };
     redoBtn.onClick = [this] { proc.redo(); };
     prevPreset.onClick = [this] { stepPreset (-1); };
