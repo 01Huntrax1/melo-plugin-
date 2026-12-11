@@ -140,9 +140,13 @@ MeloEditor::MeloEditor (MeloProcessor& p)
     setLookAndFeel (&laf);
 
     auto add = [this] (juce::Component& c) { addAndMakeVisible (c); };
-    for (auto* b : { &undoBtn, &redoBtn, &prevPreset, &nextPreset, &presetBtn, &libraryBtn, &settingsBtn, &loadBtn, &randomizeBtn, &exportBtn, &editBtn })
+    for (auto* b : { &undoBtn, &redoBtn, &prevPreset, &nextPreset, &presetBtn, &libraryBtn, &settingsBtn, &loadBtn, &randomizeBtn, &exportBtn, &editBtn, &styleBox })
         add (*b);
 
+    styleBox.addItem ("Hardstyle", 1);
+    styleBox.addItem ("Hardtekk", 2);
+    styleBox.setTooltip ("Genre mode. Hardtekk: rolling 1/16 bass, minor rave stabs, short notes");
+    styleBox.onChange = [this] { proc.session.setStyle (styleBox.getSelectedId() - 1); proc.edit ([] (melo::Settings&) {}); proc.sendChangeMessage(); };
     undoBtn.onClick = [this] { proc.undo(); };
     redoBtn.onClick = [this] { proc.redo(); };
     prevPreset.onClick = [this] { stepPreset (-1); };
@@ -254,6 +258,7 @@ void MeloEditor::resized()
     auto top = area.removeFromTop (48).reduced (0, 8);
     undoBtn.setBounds (top.removeFromLeft (60)); top.removeFromLeft (6);
     redoBtn.setBounds (top.removeFromLeft (60)); top.removeFromLeft (150);
+    styleBox.setBounds (300, 10, 130, 28);
     settingsBtn.setBounds (top.removeFromRight (90)); top.removeFromRight (6);
     libraryBtn.setBounds (top.removeFromRight (90)); top.removeFromRight (20);
     nextPreset.setBounds (top.removeFromRight (30)); top.removeFromRight (4);
@@ -381,7 +386,7 @@ void MeloEditor::paint (juce::Graphics& g)
         const bool audible = proc.session.audible (i);
         g.setColour (audible ? kText : kDim.withAlpha (0.6f));
         g.setFont (juce::FontOptions (13.0f));
-        g.drawText (juce::String (melo::partName (i)) + (proc.session.partEdited (i) ? " *" : ""), 14, b.getY(), 140, b.getHeight(), juce::Justification::centredLeft);
+        g.drawText (juce::String (melo::partNameFor (i, proc.session.settings().style)) + (proc.session.partEdited (i) ? " *" : ""), 14, b.getY(), 140, b.getHeight(), juce::Justification::centredLeft);
     }
     g.setColour (kDim);
     g.setFont (juce::FontOptions (12.0f));
@@ -398,6 +403,7 @@ void MeloEditor::refresh()
     undoBtn.setEnabled (proc.session.canUndo());
     redoBtn.setEnabled (proc.session.canRedo());
     presetBtn.setButtonText (presetName());
+    styleBox.setSelectedId (s.style + 1, juce::dontSendNotification);
 
     keyAuto.setToggleState (s.keyAuto, juce::dontSendNotification);
     keyRoot.setSelectedId ((out && out->valid && s.keyAuto ? out->key.tonic : s.keyRoot) + 1, juce::dontSendNotification);
@@ -641,6 +647,6 @@ void MeloEditor::openInputRoll()
 void MeloEditor::openPartRoll (int part)
 {
     if (!out || !out->valid) { setStatus ("Load or draw a MIDI first."); return; }
-    openRoll (melo::partName (part), out->parts[size_t (part)], out->totalTicks / melo::kBar,
-              [this, part] (melo::Notes n) { proc.setPartNotes (part, n); setStatus (juce::String (melo::partName (part)) + " edited (randomize resets it)"); });
+    openRoll (melo::partNameFor (part, proc.session.settings().style), out->parts[size_t (part)], out->totalTicks / melo::kBar,
+              [this, part] (melo::Notes n) { proc.setPartNotes (part, n); setStatus (juce::String (melo::partNameFor (part, proc.session.settings().style)) + " edited (randomize resets it)"); });
 }

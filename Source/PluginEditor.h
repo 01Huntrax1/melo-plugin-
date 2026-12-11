@@ -111,6 +111,7 @@ private:
     ui::MeloLookAndFeel laf;
 
     // top bar
+    juce::ComboBox styleBox;
     juce::TextButton undoBtn { "Undo" }, redoBtn { "Redo" }, prevPreset { "<" }, nextPreset { ">" },
                      presetBtn, libraryBtn { "Library" }, settingsBtn { "Settings" };
     // settings panel

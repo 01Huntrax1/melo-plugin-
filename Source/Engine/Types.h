@@ -62,6 +62,21 @@ inline const char* partFileName (int p)
     return n[p];
 }
 
+// Genre mode. Hardtekk: straight 4/4 kick, rolling 1/16 bass between the kicks, short minor rave stabs.
+enum Style : int { StyleHardstyle = 0, StyleHardtekk = 1, NumStyles };
+inline const char* styleName (int s) { return s == StyleHardtekk ? "Hardtekk" : "Hardstyle"; }
+
+inline const char* partNameFor (int p, int style)
+{
+    if (style == StyleHardtekk) { if (p == ChordsPad) return "Chords stabs"; if (p == BassUpDown) return "Rolling bass"; }
+    return partName (p);
+}
+inline const char* partFileNameFor (int p, int style)
+{
+    if (style == StyleHardtekk) { if (p == ChordsPad) return "Chords-stabs"; if (p == BassUpDown) return "Rolling-bass"; }
+    return partFileName (p);
+}
+
 // Small deterministic RNG (identical results on every platform / compiler).
 struct Rng
 {

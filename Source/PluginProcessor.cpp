@@ -161,7 +161,7 @@ static void writeBytes (const juce::File& f, const std::vector<uint8_t>& bytes)
 juce::File MeloProcessor::writePart (const juce::File& folder, int part) const
 {
     folder.createDirectory();
-    auto f = folder.getChildFile (juce::String (session.fileStem()) + "_" + melo::partFileName (part) + ".mid");
+    auto f = folder.getChildFile (juce::String (session.fileStem()) + "_" + melo::partFileNameFor (part, session.settings().style) + ".mid");
     writeBytes (f, session.exportPart (part));
     return f;
 }

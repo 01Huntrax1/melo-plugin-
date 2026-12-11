@@ -14,6 +14,7 @@ struct FactoryPreset
     bool doubleLength, triplets, special, enhanced, passing;
     int progression;
     std::array<bool, NumParts> mute;
+    int style = StyleHardstyle;
 };
 
 inline const std::vector<FactoryPreset>& factoryPresets()
@@ -26,6 +27,8 @@ inline const std::vector<FactoryPreset>& factoryPresets()
         { "Rawphoric Drive",   0.75, false, false, true,  false, false, 2, { false, false, false, true,  true,  true,  false, true,  false, false, true  } },
         { "Rawstyle Gritty",   0.60, false, false, true,  true,  false, 3, { false, true,  true,  true,  false, true,  true,  true,  false, false, true  } },
         { "Hardcore Stab",     0.45, false, false, false, false, true,  0, { false, true,  false, true,  true,  true,  false, true,  false, false, true  } },
+        { "Hardtekk Rolling",  0.55, false, false, false, false, false, 0, { false, true,  false, true,  false, true,  true,  false, false, false, true  }, StyleHardtekk },
+        { "Hardtekk Rave",     0.50, false, false, false, true,  false, 1, { false, false, true,  true,  false, true,  true,  false, false, false, true  }, StyleHardtekk },
         { "Uptempo Rush",      0.50, false, true,  false, true,  true,  1, { false, true,  true,  true,  true,  false, true,  true,  false, false, true  } },
     };
     return p;
@@ -105,6 +108,18 @@ public:
     bool partEdited (int p) const { return manual_[size_t (p)].has_value(); }
     void resetPart (int p) { if (!partEdited (p)) return; pushUndo(); manual_[size_t (p)].reset(); regenerate(); }
 
+    // Genre mode. Hardtekk: stabs + rolling bass, straight grid, short notes; Hardstyle: back to full-length notes.
+    void setStyle (int style)
+    {
+        edit ([style] (Settings& s)
+        {
+            if (s.style == style) return;
+            s.style = style;
+            s.noteLength = style == StyleHardtekk ? 0.55 : 1.0;
+            if (style == StyleHardtekk) s.triplets = false;
+        });
+    }
+
     void randomizeProgression() { edit ([] (Settings& s) { ++s.seed; }); }
     void randomizePart (int p)
     {
@@ -122,6 +137,7 @@ public:
         {
             s.noteLength = fp.noteLength; s.doubleLength = fp.doubleLength; s.triplets = fp.triplets;
             s.special = fp.special; s.enhanced = fp.enhanced; s.passing = fp.passing; s.progression = fp.progression;
+            s.style = fp.style;
             for (int i = 0; i < NumParts; ++i) { s.parts[size_t (i)].mute = fp.mute[size_t (i)]; s.parts[size_t (i)].solo = false; }
         });
     }
@@ -194,7 +210,7 @@ public:
     std::vector<uint8_t> exportPart (int p) const
     {
         auto o = output();
-        return writeMidi (o ? o->parts[size_t (p)] : Notes {}, analysis_.bpm, partName (p), p);
+        return writeMidi (o ? o->parts[size_t (p)] : Notes {}, analysis_.bpm, partNameFor (p, settings_.style), p);
     }
     std::vector<uint8_t> exportMelody() const
     {
@@ -312,7 +328,7 @@ private:
     {
         auto prev = std::atomic_load (&output_);
         if (!analysis_.valid) { std::atomic_store (&output_, std::make_shared<const Output>()); progs_ = {}; return; }
-        progs_ = buildProgressions (analysis_, scaleFor (analysis_, settings_), settings_.seed);
+        progs_ = buildProgressions (analysis_, scaleFor (analysis_, settings_), settings_.seed, settings_.style);
         Output o = generate (analysis_, progs_, settings_, prev.get());
         for (int p = 0; p < NumParts; ++p) if (manual_[size_t (p)]) o.parts[size_t (p)] = *manual_[size_t (p)];
         std::atomic_store (&output_, std::make_shared<const Output> (std::move (o)));

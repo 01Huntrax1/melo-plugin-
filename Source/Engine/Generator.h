@@ -25,6 +25,7 @@ struct Settings
     int progression = 0;         // 0..3
     bool special = false, enhanced = false, passing = false;
     uint32_t seed = 0;           // progression randomisation
+    int style = StyleHardstyle;
     std::array<PartState, NumParts> parts;
     std::map<int, Chord> overrides; // bar -> chord
 
@@ -35,7 +36,7 @@ struct Settings
           << "\ndouble=" << doubleLength << "\ntriplets=" << triplets << "\nfollow=" << melodyFollows
           << "\nnoteLength=" << noteLength << "\nprogression=" << progression
           << "\nspecial=" << special << "\nenhanced=" << enhanced << "\npassing=" << passing
-          << "\nseed=" << seed << "\n";
+          << "\nseed=" << seed << "\nstyle=" << style << "\n";
         for (int i = 0; i < NumParts; ++i)
             o << "p" << i << "=" << parts[size_t (i)].mute << "," << parts[size_t (i)].solo << ","
               << parts[size_t (i)].lock << "," << parts[size_t (i)].seed << "\n";
@@ -74,6 +75,7 @@ struct Settings
                 else if (k == "enhanced") s.enhanced = std::stoi (v) != 0;
                 else if (k == "passing") s.passing = std::stoi (v) != 0;
                 else if (k == "seed") s.seed = uint32_t (std::stoul (v));
+                else if (k == "style") s.style = std::clamp (std::stoi (v), 0, int (NumStyles) - 1);
                 else if (k.size() >= 2 && k[0] == 'p' && std::isdigit (uint8_t (k[1])))
                 {
                     const int i = std::stoi (k.substr (1));
@@ -207,7 +209,7 @@ inline double endBonus (const Chord& c) { return c.degree == 0 ? 0.35 : c.degree
 
 using ProgressionSet = std::array<std::vector<Chord>, 4>;
 
-inline ProgressionSet buildProgressions (const InputAnalysis& a, const Scale& sc, uint32_t seed)
+inline ProgressionSet buildProgressions (const InputAnalysis& a, const Scale& sc, uint32_t seed, int style = StyleHardstyle)
 {
     ProgressionSet out;
     if (!a.valid) return out;
@@ -220,7 +222,8 @@ inline ProgressionSet buildProgressions (const InputAnalysis& a, const Scale& sc
     std::vector<std::vector<double>> em (size_t (a.bars), std::vector<double> (cands.size()));
     for (int b = 0; b < a.bars; ++b)
         for (size_t c = 0; c < cands.size(); ++c)
-            em[size_t (b)][c] = chordFit (cands[c], a.barWeights[size_t (b)], rootBonus) + (seed ? rng.unit() * 0.35 : 0.0);
+            em[size_t (b)][c] = chordFit (cands[c], a.barWeights[size_t (b)], rootBonus) + (seed ? rng.unit() * 0.35 : 0.0)
+                                + (style == StyleHardtekk && cands[c].third() == 3 && cands[c].isTriad() ? 0.06 : 0.0);   // techno-ish: minor chords preferred
 
     struct Beam { double score; std::vector<int> path; };
     std::vector<Beam> beams { { 0.0, {} } };
@@ -506,8 +509,30 @@ inline Notes genChordsHarmonized (const Ctx& c, int v)
     return o;
 }
 
+// Hardtekk: short minor "rave stabs" instead of a sustained pad. v0 off-beat 8ths, v1 3-3-2 (dotted), v2 beats 1, 2&, 3, 4&.
+inline Notes genStabs (const Ctx& c, int v)
+{
+    Notes o;
+    static const int offs[3][4] = { { 240, 720, 1200, 1680 }, { 0, 720, 1440, -1 }, { 0, 720, 960, 1680 } };
+    std::vector<int> prev;
+    for (auto& e : c.tl.events)
+    {
+        prev = voiceLead (e.chord, prev, 62);
+        for (int bar = 0; bar * kBar < e.length || bar == 0; ++bar)
+            for (int k = 0; k < 4; ++k)
+            {
+                const int off = offs[std::clamp (v, 0, 2)][k];
+                const int t = e.start + bar * kBar + off;
+                if (off < 0 || t >= e.start + e.length) continue;
+                for (int p : prev) c.add (o, p, t, 160, off % kPPQ ? 105 : 95);
+            }
+    }
+    return o;
+}
+
 inline Notes genPad (const Ctx& c, int v)
 {
+    if (c.s.style == StyleHardtekk) return genStabs (c, v);
     Notes o;
     const int center = v == 1 ? 55 : v == 2 ? 65 : 60;
     std::vector<int> prev;
@@ -576,8 +601,31 @@ inline Notes genBassSustained (const Ctx& c, int v)
 
 // Hardstyle "reverse bass" feel: the bass sits on the off-beats between the kicks (so it never collides with
 // the pitched kick) and jumps between the root and its octave. Variants: every 1/8, or root-octave-fifth-octave.
+// Hardtekk: 1/16 rolling bass. The step under each kick stays empty (the kick-bass engine / sidechain gap),
+// the three steps after it carry the bass: root-root-octave, root-octave-root or root-root-fifth.
+inline Notes genRollingBass (const Ctx& c, int v)
+{
+    Notes o;
+    const int step = c.grid (120);
+    for (auto& e : c.tl.events)
+    {
+        const int r = rootPitch (e.chord, 36), f = pitchAtOrAbove (mod12 (e.chord.root + 7), 36);
+        int k = 0;
+        for (int t = e.start; t < e.start + e.length; t += step, ++k)
+        {
+            const int j = k % 4;
+            if (j == 0) continue;
+            static const int pat[3][3] = { { 0, 0, 12 }, { 0, 12, 0 }, { 0, 0, 99 } };
+            const int q = pat[std::clamp (v, 0, 2)][j - 1];
+            c.add (o, q == 99 ? f : r + q, t, step, j == 3 ? 105 : 92);
+        }
+    }
+    return o;
+}
+
 inline Notes genBassUpDown (const Ctx& c, int v)
 {
+    if (c.s.style == StyleHardtekk) return genRollingBass (c, v);
     Notes o;
     const int step = c.grid (240);
     for (auto& e : c.tl.events)

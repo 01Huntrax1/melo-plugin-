@@ -289,6 +289,48 @@ static void testTheoryRules()
     }
 }
 
+static void testHardtekk()
+{
+    Session s;
+    s.loadMidi (writeMidi (cMajorMelody(), 175, "m"), "mel.mid");
+    s.setStyle (StyleHardtekk);
+    CHECK (s.settings().style == StyleHardtekk && s.settings().noteLength < 0.6);
+    auto o = s.output();
+
+    // rolling 1/16 bass: 3 notes per beat, never on the beat (that step belongs to the kick)
+    CHECK (o->parts[BassUpDown].size() == 48);
+    for (auto& n : o->parts[BassUpDown]) CHECK (n.start % kPPQ != 0 && n.start % (kPPQ / 4) == 0);
+    CHECK (std::string (partNameFor (BassUpDown, StyleHardtekk)) == "Rolling bass");
+    CHECK (std::string (partNameFor (ChordsPad, StyleHardtekk)) == "Chords stabs");
+    CHECK (std::string (partNameFor (Kick, StyleHardtekk)) == "Kick");
+
+    // kick stays straight 4/4 on the chord roots
+    CHECK (o->parts[Kick].size() == 16);
+    for (auto& n : o->parts[Kick]) CHECK (n.start % kPPQ == 0);
+
+    // stabs: short, off-beat (variant 0), minor-or-diatonic chord tones, several notes per hit
+    CHECK (o->parts[ChordsPad].size() == 4 * 4 * 3);
+    for (auto& n : o->parts[ChordsPad]) { CHECK (n.start % kPPQ == kPPQ / 2); CHECK (n.length <= 160); }
+
+    // progressions prefer minor chords in tekk mode
+    int minorHard = 0, minorStyle = 0;
+    for (auto& e : o->chords) minorHard += e.chord.third() == 3;
+    Session t; t.loadMidi (writeMidi (cMajorMelody(), 175, "m"), "mel.mid");
+    for (auto& e : t.output()->chords) minorStyle += e.chord.third() == 3;
+    CHECK (minorHard >= minorStyle);
+
+    // style is part of the settings / preset / state
+    Session u; CHECK (u.loadState (s.saveState()));
+    CHECK (u.settings().style == StyleHardtekk);
+    u.applyPreset (factoryPresets()[1]);
+    CHECK (u.settings().style == StyleHardstyle);
+    bool haveTekkPreset = false;
+    for (auto& p : factoryPresets()) haveTekkPreset = haveTekkPreset || p.style == StyleHardtekk;
+    CHECK (haveTekkPreset);
+    s.setStyle (StyleHardstyle);
+    CHECK (s.settings().noteLength == 1.0 && s.output()->parts[BassUpDown].size() == 16);
+}
+
 static void testMidiEditing()
 {
     Session s;
@@ -343,6 +385,7 @@ static void testMidiEditing()
 int main()
 {
     testTheoryRules();
+    testHardtekk();
     testMidiEditing();
     testMidiRoundTrip();
     testDetection();

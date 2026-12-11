@@ -41,6 +41,17 @@ Only the engine + tests: `-DMELO_BUILD_PLUGIN=OFF`.
 
 GitHub Actions builds Windows and macOS binaries on every push (artifacts on the run page). They are unsigned.
 
+## Hardtekk mode
+
+The **Style** box in the top bar switches between *Hardstyle* and *Hardtekk* (two Hardtekk factory presets are included).
+Hardtekk is a straight 4/4 genre with a pounding pitched kick and a rolling bass, so Melo changes:
+
+- *Bass up-down* becomes **Rolling bass**: 1/16 notes on the three steps after every kick (root / octave / fifth variants);
+  the step under the kick stays empty so bass and kick do not collide.
+- *Chords pad* becomes **Chords stabs**: short voice-led rave stabs (off-beat, 3-3-2 or 1-2&-3-4& via Randomize).
+- Progressions prefer minor chords, notes are short (55 %) and the grid is straight (no triplets).
+- Typical modern hardtek tempo is roughly 170-190 BPM; set it in your DAW, Melo only writes the notes.
+
 ## Theory rules used
 
 - **Voice leading** (Pad, Orchestra, Chords per note): common tones stay in the same voice, other voices move as little as
