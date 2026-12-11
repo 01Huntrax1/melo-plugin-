@@ -331,6 +331,48 @@ static void testHardtekk()
     CHECK (s.settings().noteLength == 1.0 && s.output()->parts[BassUpDown].size() == 16);
 }
 
+static void testEbmAndIndustrial()
+{
+    // EBM: 16th-note staccato sequence (octave pulse), straight 4/4 kick, minor / vamp-friendly progressions
+    Session s;
+    s.loadMidi (writeMidi (cMajorMelody(), 130, "m"), "mel.mid");
+    s.setStyle (StyleEBM);
+    auto o = s.output();
+    CHECK (std::string (partNameFor (BassUpDown, StyleEBM)) == "Sequenced bass");
+    CHECK (o->parts[BassUpDown].size() == 64);
+    for (auto& n : o->parts[BassUpDown]) { CHECK (n.start % (kPPQ / 4) == 0); CHECK (n.length < kPPQ / 4); }
+    CHECK (o->parts[Kick].size() == 16);
+    int repeatsEbm = 0, repeatsHard = 0;
+    for (size_t i = 1; i < o->chords.size(); ++i) repeatsEbm += o->chords[i].chord.sameAs (o->chords[i - 1].chord);
+    Session h; h.loadMidi (writeMidi (cMajorMelody(), 130, "m"), "mel.mid");
+    for (size_t i = 1; i < h.output()->chords.size(); ++i) repeatsHard += h.output()->chords[i].chord.sameAs (h.output()->chords[i - 1].chord);
+    CHECK (repeatsEbm >= repeatsHard);
+    s.randomizePart (BassUpDown);
+    for (int i = 0; i < 6; ++i) { s.randomizePart (BassUpDown); CHECK (!s.output()->parts[BassUpDown].empty()); }
+
+    // Industrial dance: syncopated kick (5 hits per bar in variant 0), driving 1/8 bass, bII allowed in minor
+    Notes am;
+    const int bars[4][4] = { { 69, 72, 76, 72 }, { 65, 69, 72, 69 }, { 67, 71, 74, 71 }, { 69, 72, 76, 69 } };
+    for (int b = 0; b < 4; ++b) for (int i = 0; i < 4; ++i) am.push_back (N (bars[b][i], b * 16 + i * 4, 4));
+    Session t; t.setInput (am, 130, "am.mid");
+    t.setStyle (StyleIndustrial);
+    auto oi = t.output();
+    CHECK (std::string (partNameFor (BassUpDown, StyleIndustrial)) == "Driving bass");
+    CHECK (oi->parts[Kick].size() == 20);
+    bool offbeatKick = false; for (auto& n : oi->parts[Kick]) offbeatKick = offbeatKick || n.start % kPPQ != 0;
+    CHECK (offbeatKick);
+    CHECK (oi->parts[BassUpDown].size() == 32);
+    CHECK (oi->key.tonic == 9 && oi->key.minor);
+
+    // names / settings round trip
+    CHECK (std::string (styleName (StyleEBM)) == "EBM" && std::string (styleName (StyleIndustrial)) == "Industrial dance");
+    Session u; CHECK (u.loadState (t.saveState()));
+    CHECK (u.settings().style == StyleIndustrial);
+    int ebmPresets = 0, indPresets = 0;
+    for (auto& p : factoryPresets()) { ebmPresets += p.style == StyleEBM; indPresets += p.style == StyleIndustrial; }
+    CHECK (ebmPresets == 1 && indPresets == 1);
+}
+
 static void testMidiEditing()
 {
     Session s;
@@ -386,6 +428,7 @@ int main()
 {
     testTheoryRules();
     testHardtekk();
+    testEbmAndIndustrial();
     testMidiEditing();
     testMidiRoundTrip();
     testDetection();

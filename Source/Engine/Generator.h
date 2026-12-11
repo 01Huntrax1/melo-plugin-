@@ -185,7 +185,7 @@ inline bool clashesWithMelody (int pc, const Chord& c, const PcWeights& w, doubl
     return false;
 }
 
-inline double transition (const Chord& a, const Chord& b, bool allowBorrowed)
+inline double transition (const Chord& a, const Chord& b, bool allowBorrowed, int style = StyleHardstyle)
 {
     double s = 0;
     switch (mod12 (b.root - a.root))
@@ -194,9 +194,10 @@ inline double transition (const Chord& a, const Chord& b, bool allowBorrowed)
         case 7: s += 0.06; break;
         case 2: case 10: s += 0.05; break;   // stepwise root motion (e.g. VI -> V in minor)
         case 3: case 4: case 8: case 9: s += 0.05; break;
-        case 0: s -= 0.20; break;
+        case 0: s += style == StyleEBM ? 0.25 : style == StyleIndustrial ? 0.0 : -0.20; break;   // EBM likes single-chord vamps
         default: s -= 0.10; break;
     }
+    if (style == StyleIndustrial && mod12 (b.root - a.root) == 11) s += 0.20;   // bII -> i (phrygian menace)
     if (a.degree == 4 && b.degree == 0) s += 0.15;
     if (a.degree == 4 && b.degree == 3) s -= 0.15;
     if (b.iv.size() == 3 && mod12 (b.iv[1]) == 3 && mod12 (b.iv[2]) == 6) s -= 0.35;
@@ -216,6 +217,8 @@ inline ProgressionSet buildProgressions (const InputAnalysis& a, const Scale& sc
     std::vector<Chord> cands = diatonicChords (sc);
     const bool chordsIn = a.type == InputType::Chords;
     if (chordsIn) for (auto& c : borrowedChords (sc)) cands.push_back (c);
+    if (style == StyleIndustrial && sc.minor) cands.push_back (makeChord (sc.tonic + 1, { 0, 4, 7 }, -1, true));   // phrygian bII
+    const bool allowBorrowed = chordsIn || (style == StyleIndustrial && sc.minor);
     const double rootBonus = a.type == InputType::Bass ? 0.6 : 0.0;
 
     Rng rng (seed + 101);
@@ -223,7 +226,7 @@ inline ProgressionSet buildProgressions (const InputAnalysis& a, const Scale& sc
     for (int b = 0; b < a.bars; ++b)
         for (size_t c = 0; c < cands.size(); ++c)
             em[size_t (b)][c] = chordFit (cands[c], a.barWeights[size_t (b)], rootBonus) + (seed ? rng.unit() * 0.35 : 0.0)
-                                + (style == StyleHardtekk && cands[c].third() == 3 && cands[c].isTriad() ? 0.06 : 0.0);   // techno-ish: minor chords preferred
+                                + ((style == StyleHardtekk || style == StyleEBM || style == StyleIndustrial) && cands[c].third() == 3 && cands[c].isTriad() ? 0.06 : 0.0);   // techno-ish: minor chords preferred
 
     struct Beam { double score; std::vector<int> path; };
     std::vector<Beam> beams { { 0.0, {} } };
@@ -234,7 +237,7 @@ inline ProgressionSet buildProgressions (const InputAnalysis& a, const Scale& sc
             for (size_t c = 0; c < cands.size(); ++c)
             {
                 double s = bm.score + em[size_t (b)][c];
-                s += b == 0 ? detail::startBonus (cands[c]) : detail::transition (cands[size_t (bm.path.back())], cands[c], chordsIn);
+                s += b == 0 ? detail::startBonus (cands[c]) : detail::transition (cands[size_t (bm.path.back())], cands[c], allowBorrowed, style);
                 if (b == a.bars - 1) s += detail::endBonus (cands[c]);
                 Beam n { s, bm.path }; n.path.push_back (int (c));
                 next.push_back (std::move (n));
@@ -623,9 +626,56 @@ inline Notes genRollingBass (const Ctx& c, int v)
     return o;
 }
 
+// EBM: one bar-long staccato 16th-note sequence (-1 = rest, 12 = octave jump, 7 = fifth), the bass is the main source of momentum.
+inline Notes genSequencedBass (const Ctx& c, int v)
+{
+    static const int pat[3][16] = {
+        { 0, 12, 0, 12, 0, 12, 0, 12, 0, 12, 0, 12, 0, 12, 0, 12 },       // octave pulse
+        { 0, -1, 0, 12, 0, -1, 12, 0, 0, -1, 0, 12, 0, 12, -1, 7 },       // syncopated
+        { 0, 0, 12, 0, 0, 0, 12, 0, 0, 0, 12, 0, 0, 12, 0, 7 } };         // stomp
+    Notes o;
+    const int step = c.grid (120);
+    for (auto& e : c.tl.events)
+    {
+        const int r = rootPitch (e.chord, 36);
+        int k = 0;
+        for (int t = e.start; t < e.start + e.length; t += step, ++k)
+        {
+            const int q = pat[std::clamp (v, 0, 2)][k % 16];
+            if (q < 0) continue;
+            c.add (o, q == 7 ? pitchAtOrAbove (mod12 (e.chord.root + 7), 36) : r + q, t, step * 3 / 5, (k % 4 == 0) ? 108 : 92);
+        }
+    }
+    return o;
+}
+
+// Industrial dance: driving bass arp. v0 1/8 root-root-octave, v1 1/16 staccato, v2 syncopated 1/8 with fifth.
+inline Notes genDrivingBass (const Ctx& c, int v)
+{
+    static const int p8a[8] = { 0, 0, 12, 0, 0, 0, 12, 7 };
+    static const int p8b[8] = { 0, -1, 0, 12, -1, 0, 7, 12 };
+    static const int p16[4] = { 0, 0, 12, 0 };
+    Notes o;
+    const int step = c.grid (v == 1 ? 120 : 240);
+    for (auto& e : c.tl.events)
+    {
+        const int r = rootPitch (e.chord, 36);
+        int k = 0;
+        for (int t = e.start; t < e.start + e.length; t += step, ++k)
+        {
+            const int q = v == 1 ? p16[k % 4] : v == 2 ? p8b[k % 8] : p8a[k % 8];
+            if (q < 0) continue;
+            c.add (o, q == 7 ? pitchAtOrAbove (mod12 (e.chord.root + 7), 36) : r + q, t, v == 1 ? step * 3 / 5 : step * 4 / 5, (k % 2 == 0) ? 105 : 90);
+        }
+    }
+    return o;
+}
+
 inline Notes genBassUpDown (const Ctx& c, int v)
 {
     if (c.s.style == StyleHardtekk) return genRollingBass (c, v);
+    if (c.s.style == StyleEBM) return genSequencedBass (c, v);
+    if (c.s.style == StyleIndustrial) return genDrivingBass (c, v);
     Notes o;
     const int step = c.grid (240);
     for (auto& e : c.tl.events)
@@ -648,6 +698,19 @@ inline Notes genBassUpDown (const Ctx& c, int v)
 inline Notes genKick (const Ctx& c, int v)
 {
     Notes o;
+    if (c.s.style == StyleIndustrial)    // syncopated electro-industrial kick patterns (per bar, in ticks)
+    {
+        static const std::vector<std::vector<int>> pats = { { 0, 480, 960, 1440, 1800 }, { 0, 600, 960, 1560 }, { 0, 480, 840, 1440, 1680 } };
+        const auto& pat = pats[size_t (std::clamp (v, 0, 2))];
+        for (auto& e : c.tl.events)
+            for (int t : pat)
+            {
+                const int tt = e.start + int (std::lround (t * c.gridMul())) ;
+                if (tt >= e.start + e.length) continue;
+                c.add (o, 24 + e.chord.root, tt, 240, t % kPPQ ? 100 : 118);
+            }
+        return o;
+    }
     const int step = c.grid (480);
     for (auto& e : c.tl.events)
     {

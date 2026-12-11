@@ -52,6 +52,18 @@ Hardtekk is a straight 4/4 genre with a pounding pitched kick and a rolling bass
 - Progressions prefer minor chords, notes are short (55 %) and the grid is straight (no triplets).
 - Typical modern hardtek tempo is roughly 170-190 BPM; set it in your DAW, Melo only writes the notes.
 
+## EBM and Industrial dance modes
+
+Both are in the **Style** box (the sources treat "EBM" and "industrial dance" as the same family, so Melo makes them two flavours):
+
+- **EBM** (classic electronic body music): *Bass up-down* becomes **Sequenced bass**, a staccato one-bar 16th-note sequence with
+  octave jumps (octave pulse / syncopated / stomp). Straight 4/4 kick, minor chords preferred and repeated chords are welcome
+  (single-chord vamps like i - i - i - bVII).
+- **Industrial dance** (electro-industrial / dark electro): **Driving bass** (1/8 root-root-octave, 1/16 staccato or syncopated 1/8 with fifth),
+  syncopated kick patterns on the chord root, and in minor keys the phrygian bII chord is available (bII -> i is rewarded).
+- Typical tempos: EBM roughly 120-140 BPM, dark electro / aggrotech 130-150 BPM. Set it in your DAW.
+- Four factory presets: *Hardtekk Rolling*, *Hardtekk Rave*, *EBM Sequence*, *Industrial Drive*.
+
 ## Theory rules used
 
 - **Voice leading** (Pad, Orchestra, Chords per note): common tones stay in the same voice, other voices move as little as

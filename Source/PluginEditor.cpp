@@ -143,9 +143,8 @@ MeloEditor::MeloEditor (MeloProcessor& p)
     for (auto* b : { &undoBtn, &redoBtn, &prevPreset, &nextPreset, &presetBtn, &libraryBtn, &settingsBtn, &loadBtn, &randomizeBtn, &exportBtn, &editBtn })
         add (*b);
 
-    styleBox.addItem ("Hardstyle", 1);
-    styleBox.addItem ("Hardtekk", 2);
-    styleBox.setTooltip ("Genre mode. Hardtekk: rolling 1/16 bass, minor rave stabs, short notes");
+    for (int i = 0; i < melo::NumStyles; ++i) styleBox.addItem (melo::styleName (i), i + 1);
+    styleBox.setTooltip ("Genre mode: Hardstyle, Hardtekk (rolling bass, stabs), EBM (staccato 16th bass sequence), Industrial dance (syncopated kick, driving bass, phrygian colour)");
     styleBox.onChange = [this] { proc.session.setStyle (styleBox.getSelectedId() - 1); proc.edit ([] (melo::Settings&) {}); proc.sendChangeMessage(); };
     addAndMakeVisible (styleBox);
     undoBtn.onClick = [this] { proc.undo(); };
@@ -259,7 +258,7 @@ void MeloEditor::resized()
     auto top = area.removeFromTop (48).reduced (0, 8);
     undoBtn.setBounds (top.removeFromLeft (60)); top.removeFromLeft (6);
     redoBtn.setBounds (top.removeFromLeft (60)); top.removeFromLeft (150);
-    styleBox.setBounds (300, 10, 130, 28);
+    styleBox.setBounds (292, 10, 150, 28);
     settingsBtn.setBounds (top.removeFromRight (90)); top.removeFromRight (6);
     libraryBtn.setBounds (top.removeFromRight (90)); top.removeFromRight (20);
     nextPreset.setBounds (top.removeFromRight (30)); top.removeFromRight (4);

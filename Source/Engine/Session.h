@@ -29,6 +29,8 @@ inline const std::vector<FactoryPreset>& factoryPresets()
         { "Hardcore Stab",     0.45, false, false, false, false, true,  0, { false, true,  false, true,  true,  true,  false, true,  false, false, true  } },
         { "Hardtekk Rolling",  0.55, false, false, false, false, false, 0, { false, true,  false, true,  false, true,  true,  false, false, false, true  }, StyleHardtekk },
         { "Hardtekk Rave",     0.50, false, false, false, true,  false, 1, { false, false, true,  true,  false, true,  true,  false, false, false, true  }, StyleHardtekk },
+        { "EBM Sequence",      0.80, false, false, false, false, false, 0, { false, true,  true,  true,  false, true,  true,  false, false, false, true  }, StyleEBM },
+        { "Industrial Drive",  0.85, false, false, false, true,  false, 1, { false, false, true,  true,  false, false, true,  false, false, false, false }, StyleIndustrial },
         { "Uptempo Rush",      0.50, false, true,  false, true,  true,  1, { false, true,  true,  true,  true,  false, true,  true,  false, false, true  } },
     };
     return p;
@@ -108,15 +110,17 @@ public:
     bool partEdited (int p) const { return manual_[size_t (p)].has_value(); }
     void resetPart (int p) { if (!partEdited (p)) return; pushUndo(); manual_[size_t (p)].reset(); regenerate(); }
 
-    // Genre mode. Hardtekk: stabs + rolling bass, straight grid, short notes; Hardstyle: back to full-length notes.
+    // Genre mode (Hardstyle / Hardtekk / EBM / Industrial dance): sets matching default note length and a straight grid.
     void setStyle (int style)
     {
+        style = std::clamp (style, 0, int (NumStyles) - 1);
         edit ([style] (Settings& s)
         {
             if (s.style == style) return;
             s.style = style;
-            s.noteLength = style == StyleHardtekk ? 0.55 : 1.0;
-            if (style == StyleHardtekk) s.triplets = false;
+            static const double len[NumStyles] = { 1.0, 0.55, 0.8, 0.85 };
+            s.noteLength = len[style];
+            if (style != StyleHardstyle) s.triplets = false;
         });
     }
 

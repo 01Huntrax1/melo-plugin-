@@ -63,17 +63,27 @@ inline const char* partFileName (int p)
 }
 
 // Genre mode. Hardtekk: straight 4/4 kick, rolling 1/16 bass between the kicks, short minor rave stabs.
-enum Style : int { StyleHardstyle = 0, StyleHardtekk = 1, NumStyles };
-inline const char* styleName (int s) { return s == StyleHardtekk ? "Hardtekk" : "Hardstyle"; }
+// EBM (a.k.a. industrial dance): sparse minor vamps, staccato 16th-note bass sequences, straight 4/4.
+// Industrial: darker electro-industrial flavour, syncopated kicks, phrygian bII colour, driving 8th/16th bass.
+enum Style : int { StyleHardstyle = 0, StyleHardtekk = 1, StyleEBM = 2, StyleIndustrial = 3, NumStyles };
+inline const char* styleName (int s)
+{
+    static const char* n[] = { "Hardstyle", "Hardtekk", "EBM", "Industrial dance" };
+    return n[s >= 0 && s < NumStyles ? s : 0];
+}
 
 inline const char* partNameFor (int p, int style)
 {
     if (style == StyleHardtekk) { if (p == ChordsPad) return "Chords stabs"; if (p == BassUpDown) return "Rolling bass"; }
+    if (style == StyleEBM && p == BassUpDown) return "Sequenced bass";
+    if (style == StyleIndustrial && p == BassUpDown) return "Driving bass";
     return partName (p);
 }
 inline const char* partFileNameFor (int p, int style)
 {
     if (style == StyleHardtekk) { if (p == ChordsPad) return "Chords-stabs"; if (p == BassUpDown) return "Rolling-bass"; }
+    if (style == StyleEBM && p == BassUpDown) return "Sequenced-bass";
+    if (style == StyleIndustrial && p == BassUpDown) return "Driving-bass";
     return partFileName (p);
 }
 
